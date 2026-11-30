@@ -27,3 +27,7 @@ _Avoid_: Surplus shards, excess shards
 **Soul bag**:
 A specialty bag that holds only Soul Shards; freeing space in it never makes room for ordinary loot.
 _Avoid_: Shard bag
+
+**Equipment set item**:
+A specific bag item the player has saved into an Equipment Manager set; other copies of the same item are not equipment set items.
+_Avoid_: Ignored set item (ignored means the player's manual ignore list), gear set item

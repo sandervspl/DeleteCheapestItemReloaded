@@ -3,8 +3,8 @@ local Helpers = {}
 Helpers.clients = {
     { name = "Classic Era", interface = 11509, branch = "classic_era", game = "vanilla" },
     { name = "Anniversary", interface = 20506, branch = "classic_anniversary", game = "tbc" },
-    { name = "Mists", interface = 50504, branch = "classic", game = "mists" },
-    { name = "Forever", interface = 16001, branch = "forever", game = "camelot", scrollBoxLoot = true },
+    { name = "Mists", interface = 50504, branch = "classic", game = "mists", equipmentSets = true },
+    { name = "Forever", interface = 16001, branch = "forever", game = "camelot", scrollBoxLoot = true, equipmentSets = true },
 }
 
 function Helpers.readFile(path)
@@ -225,6 +225,25 @@ function Helpers.loadAddon(options)
             return env.bags[location.bag].slots[location.slot].boundFallback or false
         end,
     }
+    -- Mirrors C_EquipmentSet and EquipmentManager_GetLocationData where the Equipment Manager loads.
+    env.equipmentSets = {}
+    if env.client.equipmentSets then
+        env.C_EquipmentSet = {
+            GetEquipmentSetIDs = function()
+                local ids = {}
+                for id in pairs(env.equipmentSets) do table.insert(ids, id) end
+                return ids
+            end,
+            GetItemLocations = function(id) return env.equipmentSets[id] end,
+        }
+        env.EquipmentManager_GetLocationData = function(location)
+            return type(location) == "table" and location or {}
+        end
+    end
+    function env.addSetItem(setID, bag, slot)
+        env.equipmentSets[setID] = env.equipmentSets[setID] or {}
+        table.insert(env.equipmentSets[setID], { isPlayer = true, isBags = true, bag = bag, slot = slot })
+    end
     env.ItemLocation = { CreateFromBagAndSlot = function(_, bag, slot) return { bag = bag, slot = slot } end }
     env.C_Container = {
         GetContainerNumSlots = function(bag) return env.bags[bag] and env.bags[bag].size or 0 end,

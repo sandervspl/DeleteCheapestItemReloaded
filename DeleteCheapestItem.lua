@@ -544,6 +544,36 @@ function DCI.UseAuctionPrices(forceEnabled)
     return (DCI.db.UseAuctionPrices or forceEnabled)
 end
 
+-- Blizzard loads the Equipment Manager only on clients whose paper doll offers sets.
+function DCI.EquipmentSetsSupported()
+    return C_EquipmentSet ~= nil and C_EquipmentSet.GetEquipmentSetIDs ~= nil
+        and C_EquipmentSet.GetItemLocations ~= nil and EquipmentManager_GetLocationData ~= nil
+end
+
+local function EquipmentSetSlotKey(bag, slot)
+    return bag * 1000 + slot
+end
+
+-- Bag slots holding the exact copies saved in equipment sets; other copies stay removable.
+function DCI.GetEquipmentSetBagSlots()
+    local slots = {}
+    if not DCI.db.HideEquipmentSetItems or not DCI.EquipmentSetsSupported() then return slots end
+    for _, setID in ipairs(C_EquipmentSet.GetEquipmentSetIDs() or {}) do
+        -- Forever may return a sparse table, so walk it with pairs.
+        for _, location in pairs(C_EquipmentSet.GetItemLocations(setID) or {}) do
+            local data = EquipmentManager_GetLocationData(location)
+            if data.isBags and not data.isBank and data.bag and data.slot then
+                slots[EquipmentSetSlotKey(data.bag, data.slot)] = true
+            end
+        end
+    end
+    return slots
+end
+
+function DCI.IsEquipmentSetBagSlot(bag, slot, setSlots)
+    return (setSlots or DCI.GetEquipmentSetBagSlots())[EquipmentSetSlotKey(bag, slot)] == true
+end
+
 --function to save an item to the ignore list
 function DCI.SaveIgnoredItem(itemID)
     if not DCI.Character.IgnoredItems then DCI.Character.IgnoredItems = {} end
@@ -975,6 +1005,7 @@ function DCI.GetSortedBagItems()
     -- With the Soul Shard limit on, it alone decides whether shards are listed.
     local shardLimitActive = DCI.IsSoulShardLimitActive()
     local hasExtraShards = shardLimitActive and DCI.CountExtraSoulShards() > 0
+    local equipmentSetSlots = DCI.GetEquipmentSetBagSlots()
 
     -- Iterate through all bags
     for bag = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS) do
@@ -1010,6 +1041,7 @@ function DCI.GetSortedBagItems()
                 --skip: ignored items
                 --  and quest items 
                 --  and soulbound items (if HideSoulbound)
+                --  and equipment set items (if HideEquipmentSetItems)
                 --  and items with quality above threshold
                 local passesFilters
                 if shardLimitActive and itemID == DCI.SOUL_SHARD_ITEM_ID then
@@ -1019,6 +1051,7 @@ function DCI.GetSortedBagItems()
                         and not DCI.IsItemIgnored(itemID)
                         and not newBagItem.isQuestItem
                         and (not newBagItem.isSoulbound or not DCI.db.HideSoulbound)
+                        and not DCI.IsEquipmentSetBagSlot(bag, slot, equipmentSetSlots)
                         and newBagItem.quality <= DCI.db.MaxQuality
                 end
                 if (DCI.ItemInfo[itemID].name and DCI.ItemInfo[itemID].vendorPricePer ~= nil
@@ -1173,6 +1206,7 @@ function DCI.GetActionableBagItem(bag, slot, expected)
     if item.itemID == 6948 or DCI.IsItemIgnored(item.itemID)
         or (quest and (quest.isQuestItem or quest.questID ~= nil))
         or (DCI.db.HideSoulbound and bound)
+        or DCI.IsEquipmentSetBagSlot(bag, slot)
         or not quality or quality > DCI.db.MaxQuality then return nil end
     return item, quality
 end
@@ -2342,7 +2376,9 @@ function DCI.CreateDCISettings()
     local ConfigFrame = CreateFrame("Frame", "DCI_ConfigPanel", scrollFrame)
     -- The Soul Shards section only exists where shards are bag items.
     local soulShardSectionHeight = DCI.SoulShardsSupported() and 5*27+16+20 or 0
-    ConfigFrame:SetSize(635, 1054 + soulShardSectionHeight)
+    -- The equipment set row only exists where the Equipment Manager does.
+    local equipmentSetRowHeight = DCI.EquipmentSetsSupported() and 27 or 0
+    ConfigFrame:SetSize(635, 1054 + soulShardSectionHeight + equipmentSetRowHeight)
     scrollFrame:SetScrollChild(ConfigFrame)
     scrollFrame:HookScript("OnSizeChanged", function(self, width)
         ConfigFrame:SetWidth(math.max(635, width))
@@ -2369,7 +2405,7 @@ function DCI.CreateDCISettings()
     ---------------------------
 
     --section for window behavior
-    local Section_WindowSettings = CreateConfigPanelSection(ConfigFrame, 0, -100+5, 7*27+16, L["Window Behavior"])
+    local Section_WindowSettings = CreateConfigPanelSection(ConfigFrame, 0, -100+5, 7*27+16+equipmentSetRowHeight, L["Window Behavior"])
 
     CreateConfigPanelCheckbox(Section_WindowSettings, 250, 0, "HideWindowTitle", L["Hide window title"])
 
@@ -2416,10 +2452,14 @@ function DCI.CreateDCISettings()
         DCI.UpdateEscapeBehavior()
     end)
 
+    if equipmentSetRowHeight > 0 then
+        CreateConfigPanelCheckbox(Section_WindowSettings, 0, 7*-27, "HideEquipmentSetItems", L["Hide equipment set items"])
+    end
+
     ---------------------------
 
     --section for auctomatic display settings
-    local Section_AutomaticDisplay = CreateConfigPanelSection(ConfigFrame, 0, -275+10-27-27, 5*27+16, L["Automatic Display"])
+    local Section_AutomaticDisplay = CreateConfigPanelSection(ConfigFrame, 0, -275+10-27-27-equipmentSetRowHeight, 5*27+16, L["Automatic Display"])
 
     --checkboxes for auto settings
     local Checkbox_Auto_Loot = CreateConfigPanelCheckbox(Section_AutomaticDisplay, 0, 0*-27, "Auto_Loot", L["Looting items"])
@@ -2467,7 +2507,7 @@ function DCI.CreateDCISettings()
     ---------------------------
 
     --section for auction settings
-    local Section_AuctionSettings = CreateConfigPanelSection(ConfigFrame, 0, -395-30+16-27-27-27, 7*27+15, L["Auction Prices"])
+    local Section_AuctionSettings = CreateConfigPanelSection(ConfigFrame, 0, -395-30+16-27-27-27-equipmentSetRowHeight, 7*27+15, L["Auction Prices"])
     local UpdateAuctionFrameState
 
     --checkbox for UseAuctionPrices
@@ -2603,7 +2643,7 @@ function DCI.CreateDCISettings()
     ---------------------------
 
     if DCI.SoulShardsSupported() then
-        local Section_SoulShards = CreateConfigPanelSection(ConfigFrame, 0, -714, 5*27+16, L["Soul Shards"])
+        local Section_SoulShards = CreateConfigPanelSection(ConfigFrame, 0, -714-equipmentSetRowHeight, 5*27+16, L["Soul Shards"])
         local function ApplySoulShardChange(self)
             if self then DCI.db[self.DCI_UpdateVariable] = self:GetChecked() and true or false end
             DCI.UpdateSoulShardSettings()
@@ -2678,7 +2718,7 @@ function DCI.CreateDCISettings()
         DCI.UpdateSoulShardSettings()
     end
 
-    DCI.CreateProfileControls(ConfigFrame, -734 - soulShardSectionHeight)
+    DCI.CreateProfileControls(ConfigFrame, -734 - soulShardSectionHeight - equipmentSetRowHeight)
     settingsWidgetsReady = true
     SkinSettings()
 end
@@ -2720,6 +2760,7 @@ function DCI.InitializeSavedVariables(resetDefaults)
     if DCI.db.AuctionPriceHidePoorQuality == nil then DCI.db.AuctionPriceHidePoorQuality = true end
     if DCI.db.AuctionGreyUnderVendor == nil then DCI.db.AuctionGreyUnderVendor = true end
     if DCI.db.HideSoulbound == nil then DCI.db.HideSoulbound = true end
+    if DCI.db.HideEquipmentSetItems == nil then DCI.db.HideEquipmentSetItems = true end
     if DCI.db.AllowInCombat == nil then DCI.db.AllowInCombat = true end
     if isForever and DCI.db.HideBronzeTheme == nil then DCI.db.HideBronzeTheme = false end
     if DCI.db.MaxQuality == nil then DCI.db.MaxQuality = 2 end --default to uncommon
@@ -2760,6 +2801,7 @@ function DCI.RegisterFrameEvents()
 
     DCIFrame:RegisterEvent("BAG_UPDATE")
     DCIFrame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
+    if DCI.EquipmentSetsSupported() then DCIFrame:RegisterEvent("EQUIPMENT_SETS_CHANGED") end
 
     if DCI.db.Auto_Inventory then
         DCIFrame:RegisterEvent("BAG_OPEN")
@@ -2937,7 +2979,7 @@ function DCI.HandleEvent(self, event, ...)
     end
 
     --update frame if bag updates while it is open
-    if event == "BAG_UPDATE" and DCIFrame and DCIFrame:IsShown() then
+    if (event == "BAG_UPDATE" or event == "EQUIPMENT_SETS_CHANGED") and DCIFrame and DCIFrame:IsShown() then
         DCI.DebugPrint("Updating window due to bag update")
         DCI.UpdateDCIFrame(false)
     elseif event == "BAG_UPDATE" and DCI.db.Auto_LowSlots and DCI.LootOpen then
