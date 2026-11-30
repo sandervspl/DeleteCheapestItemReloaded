@@ -58,6 +58,9 @@ two copies. Keep your `WTF` saved-variable files when upgrading.
   regain it afterwards.
 - Configure quality filters, soulbound filtering, confirmation, automatic display,
   combat visibility, and optional auction prices in Settings.
+- On Mists and Forever, **Hide equipment set items** (on by default) keeps the
+  exact bag items saved in Equipment Manager sets out of the window and away
+  from deletion and selling. Other copies of the same item are still listed.
 
 Under **Automatic Display**, two additional options are off by default. **When
 inventory is open** shows the window while any equipped bag is open and closes it

@@ -54,8 +54,9 @@ for _, client in ipairs(Helpers.clients) do
             it("hides the section and ignores saved limit settings where shards are a resource", function()
                 local env = setup(client, { SoulShardLimitEnabled = true, SoulShardLimit = 0, SoulShardAutoDelete = true })
                 assert.is_nil(env.DCI_Config_SoulShardLimit)
-                assert.equals(1054, env.DCI_ConfigPanel.height)
-                assert.equals(-734, env.DCI_ProfileControls.point[3])
+                -- The equipment set row exists on every client without shard items.
+                assert.equals(1054 + 27, env.DCI_ConfigPanel.height)
+                assert.equals(-734 - 27, env.DCI_ProfileControls.point[3])
                 putShards(env, 0, 3)
                 bagUpdate(env)
                 assert.equals(3, countShards(env))
@@ -76,10 +77,11 @@ for _, client in ipairs(Helpers.clients) do
             it("adds a section below auction prices and moves profiles and the content bounds down", function()
                 local env = setup(client)
                 local section = env.DCI_Config_Checkbox_SoulShardLimitEnabled.parent
-                assert.equals(-714, section.point[5])
+                local setRow = env.addon.EquipmentSetsSupported() and 27 or 0
+                assert.equals(-714 - setRow, section.point[5])
                 assert.equals(5 * 27 + 16, section.height)
-                assert.equals(-905, env.DCI_ProfileControls.point[3])
-                assert.equals(1054 + 171, env.DCI_ConfigPanel.height)
+                assert.equals(-905 - setRow, env.DCI_ProfileControls.point[3])
+                assert.equals(1054 + 171 + setRow, env.DCI_ConfigPanel.height)
                 -- Dependent rows only work once the limit is on.
                 assert.is_false(env.DCI_Config_SoulShardLimit.enabled)
                 assert.is_false(env.DCI_Config_Checkbox_SoulShardAutoDelete.enabled)

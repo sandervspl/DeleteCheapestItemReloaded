@@ -11,7 +11,7 @@ end
 -- Only these legacy settings become profile data. Ignored items never enter a profile.
 local profileFields = {
     "UseAuctionPrices", "SubtractAuctionCut", "AuctionPriceHidePoorQuality",
-    "AuctionGreyUnderVendor", "HideSoulbound", "AllowInCombat", "HideBronzeTheme",
+    "AuctionGreyUnderVendor", "HideSoulbound", "HideEquipmentSetItems", "AllowInCombat", "HideBronzeTheme",
     "MaxQuality", "CompareByPrice", "FollowLootWindow", "HideWindowTitle",
     "ShowFullStackValues", "ShowBothPrices", "ConfirmMinQuality", "LowSlotsThreshold",
     "Auto_Loot", "Auto_Inventory", "Auto_LowSlots", "Auto_Vendor", "Auto_Trade",
