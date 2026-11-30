@@ -1111,8 +1111,9 @@ function DCI.CountFreeBagSlots()
     local freeSlots = 0
     for bag = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS) do
         local count, bagFamily = C_Container.GetContainerNumFreeSlots(bag)
-        -- Specialty bags cannot receive arbitrary loot.
-        if bagFamily == 0 then
+        -- Specialty bags and the reagent bag cannot receive arbitrary loot.
+        -- The reagent bag is identified by its index, as Blizzard's container UI does.
+        if bagFamily == 0 and bag ~= REAGENT_BAG_ID then
             freeSlots = freeSlots + count
         end
     end
