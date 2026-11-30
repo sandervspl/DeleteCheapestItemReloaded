@@ -108,7 +108,8 @@ for _, client in ipairs(Helpers.clients) do
             env.putItem(0, 1, 10)
             assert.equals(15, addon.CountFreeBagSlots())
             if client.scrollBoxLoot then
-                env.bags[5] = { size = 10, slots = {}, family = 2048 }
+                -- The reagent bag can report an ordinary bag family; it is excluded by index.
+                env.bags[5] = { size = 10, slots = {} }
                 env.putItem(5, 1, 20)
                 assert.equals(15, addon.CountFreeBagSlots())
                 assert.equals(2, #addon.GetSortedBagItems())

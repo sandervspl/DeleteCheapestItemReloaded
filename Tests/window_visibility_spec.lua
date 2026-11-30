@@ -306,6 +306,26 @@ for _, client in ipairs(Helpers.clients) do
             env.fire("LOOT_CLOSED")
             assert.is_false(env.DCIFrame:IsShown())
         end)
+
+        if client.scrollBoxLoot then
+            it("ignores free reagent bag slots when checking the low-slot threshold", function()
+                local env = Helpers.loadAddon({ client = client, saved = { Auto_Loot = false } })
+                env.addon.db.Auto_LowSlots = true
+                env.addon.db.LowSlotsThreshold = 5
+                env.bags[0] = { size = 1, slots = {} }
+                env.putItem(0, 1, 10)
+                env.bags[5] = { size = 10, slots = {} }
+                env.loot = { { name = "Loot", link = "item:10:0" } }
+                env.addon.RegisterFrameEvents()
+
+                env.LootFrame:Show()
+                env.fire("LOOT_OPENED", true)
+                env.runTimers()
+                assert.equals(0, env.addon.CountFreeBagSlots())
+                assert.is_true(env.DCIFrame:IsShown())
+                assert.equals(1, env.addon.windowContext)
+            end)
+        end
     end)
 end
 
