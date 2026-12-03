@@ -476,9 +476,20 @@ DCI.AuctionProviders = {
     { key = "Auctioneer", usesLink = true,
         available = function() return AucAdvanced and AucAdvanced.API and AucAdvanced.API.GetMarketValue and AucAdvanced.GetFaction end,
         price = function(_, itemLink) return (AucAdvanced.API.GetMarketValue(itemLink, AucAdvanced.GetFaction())) end },
+    -- AuctionMaster 11.5.3+ exposes AuctionMaster.API; the rewrite dropped the legacy vendor.Statistic global.
+    -- Equipment and battle pets are priced per item level or species, so the API needs the link.
     { key = "AuctionMaster", usesLink = true,
-        available = function() return vendor and vendor.Statistic end,
-        price = function(_, itemLink) return select(2, vendor.Statistic:GetCurrentAuctionInfo(itemLink, false)) end },
+        available = function()
+            return (AuctionMaster and AuctionMaster.API and AuctionMaster.API.GetMarketPrice)
+                or (vendor and vendor.Statistic and vendor.Statistic.GetCurrentAuctionInfo)
+        end,
+        price = function(_, itemLink)
+            local api = AuctionMaster and AuctionMaster.API
+            if api and api.GetMarketPrice then
+                return api.GetMarketPrice(itemLink) or api.GetLowestPrice(itemLink)
+            end
+            return select(2, vendor.Statistic:GetCurrentAuctionInfo(itemLink, false))
+        end },
     { key = "TSM", usesLink = true,
         available = function() return TSM_API and TSM_API.GetCustomPriceValue end,
         price = function(_, itemLink) return TSM_API.GetCustomPriceValue("Dbminbuyout", TSM_API.ToItemString(itemLink)) end },
