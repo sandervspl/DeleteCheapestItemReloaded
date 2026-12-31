@@ -222,10 +222,14 @@ with access to that project; manage it in GitHub **Settings > Secrets and variab
 The packager requires both the project ID and token for a CurseForge upload; a
 successful GitHub release alone does not confirm that CurseForge received a file.
 
+Release notes come from `CHANGELOG.md`, not commit messages. The release fails before
+packaging if the tag has no notes there.
+
 To publish the next version:
 
-1. Review and commit the intended changes, including the TOC's project ID and the
-   changelog. Local uncommitted changes are not included in a release.
+1. In `CHANGELOG.md`, rename `## Unreleased` to the new tag (for example `## v0.0.2`)
+   and add an empty `## Unreleased` above it. Review and commit this with the
+   intended changes. Local uncommitted changes are not included in a release.
 2. Push the commit, then create and push a new version tag on that commit. For
    example, after committing on `main` (choose an unused version each time):
 

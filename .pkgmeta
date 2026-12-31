@@ -7,11 +7,12 @@ ignore:
   - .gitattributes
   - .gitignore
   - AGENTS.md
+  - CHANGELOG.md
   - GLOSSARY.md
   - Tests
   - scripts
   - docs
 
 manual-changelog:
-  filename: CHANGELOG.md
+  filename: RELEASE_NOTES.md
   markup-type: markdown

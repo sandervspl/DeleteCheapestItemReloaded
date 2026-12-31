@@ -18,3 +18,9 @@ The reference is not required for work that cannot affect addon behavior, such a
 ## Settings layout
 
 Append new settings to a new row at the bottom of their section. Do not put new controls in the right column beside existing dropdown rows: those dropdowns and labels use the row width. Increase the section height and move subsequent sections and scroll content bounds down to make room.
+
+## Changelog
+
+For every change players can notice, add a bullet under `## Unreleased` in `CHANGELOG.md`. Write it
+for players: say what they will see, not how the code changed. Release notes are published from
+this file.

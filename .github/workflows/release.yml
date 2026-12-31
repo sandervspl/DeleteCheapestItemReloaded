@@ -26,6 +26,9 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Extract release notes
+        run: bash scripts/release-notes.sh "$GITHUB_REF_NAME"
+
       # This revision recognizes Forever (16001/camelot), as well as Era, BCC and Mists.
       # One archive declares all four interfaces; separate builds are unnecessary.
       - name: Package and publish all supported clients
