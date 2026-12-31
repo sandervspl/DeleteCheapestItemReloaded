@@ -4,6 +4,8 @@ Player-facing release notes. Add new entries under `## Unreleased`, and rename t
 
 ## Unreleased
 
+## v1.14.2
+
 - **Open All** in the mailbox no longer risks paying for cash-on-delivery mail when your bags are full.
 - Items with different random suffixes, such as "of the Bear" and "of the Owl", now have their own rows with their full names. Tooltips show the exact item in your bag, including enchants and gems.
 - **When inventory is open** now works when you open your bags normally on Classic Era, Anniversary and Mists.
