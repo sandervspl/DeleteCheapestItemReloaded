@@ -78,7 +78,7 @@ for _, client in ipairs(Helpers.clients) do
                 assert.is_false(env.DCIFrame:IsShown())
                 env.SlashCmdList.DCI()
                 assert.is_true(env.DCIFrame:IsShown())
-                env.fire("BAG_UPDATE", 0)
+                env.updateBags(0)
                 env.addon.InitializeSavedVariables(true)
                 env.addon.UpdateDCISettings()
                 fontRevision = 2

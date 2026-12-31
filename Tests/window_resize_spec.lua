@@ -16,7 +16,7 @@ for _, client in ipairs(Helpers.clients) do
             frame:SetSize(520, 400)
             frame:SetPoint("TOPLEFT", env.UIParent, "TOPLEFT", 100, -100)
             local expandedNameWidth = env.DCI_ItemInfo_TextTopLeft1.width
-            env.fire("BAG_UPDATE", 0)
+            env.updateBags(0)
             assert.equals(520, frame.width)
             assert.equals(400, frame.height)
             assert.equals(100, frame.point[4])

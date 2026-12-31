@@ -177,9 +177,9 @@ function Helpers.loadAddon(options)
             local button = newFrame("Button", "LootButton" .. i)
             button.slot = i
         end
-        env.NUM_CONTAINER_FRAMES = 13
-        for i = 1, env.NUM_CONTAINER_FRAMES do newFrame("Frame", "ContainerFrame" .. i):Hide() end
     end
+    env.NUM_CONTAINER_FRAMES = env.client.scrollBoxLoot and 7 or 13
+    for i = 1, env.NUM_CONTAINER_FRAMES do newFrame("Frame", "ContainerFrame" .. i):Hide() end
     env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) table.insert(env.messages, text) end }
     env.UnitNameUnmodified = function() return options.name or "Character", "Surname" end
     env.UnitClass = function() return "Warrior", "WARRIOR" end
@@ -344,6 +344,11 @@ function Helpers.loadAddon(options)
     function env.fire(event, ...)
         if env.DCIFrame.events[event] then env.DCIFrame:Fire("OnEvent", event, ...) end
     end
+    -- The client sends BAG_UPDATE per changed bag, then BAG_UPDATE_DELAYED once.
+    function env.updateBags(...)
+        for i = 1, select("#", ...) do env.fire("BAG_UPDATE", (select(i, ...))) end
+        env.fire("BAG_UPDATE_DELAYED")
+    end
     function env.acceptPopup()
         env.StaticPopupDialogs[env.popup.key].OnAccept({}, env.popup.data)
     end
@@ -354,7 +359,6 @@ function Helpers.loadAddon(options)
             setfenv(chunk, env)(env.addonName, env.addon)
         end
     end
-    env.addon.MAX_ITEM_FRAMES = 5
     if options.initialize ~= false then env.fire("ADDON_LOADED", env.addonName) end
     return env
 end

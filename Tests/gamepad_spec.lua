@@ -23,6 +23,11 @@ local function LoadWithGamepad(client, gamepadUI, startRestricted)
         } }
         env.SmartNavigation = {
             GetCurrentButton = function(self) return self.current end,
+            RefreshButtonGroups = function(self, frame)
+                Allowed()
+                self.refreshed = (self.refreshed or 0) + 1
+                self.refreshedFrame = frame
+            end,
             SetTargetButtonForFrame = function(self, frame, button)
                 Allowed()
                 self.target = { frame = frame, button = button }
@@ -106,7 +111,7 @@ describe("Forever controller support", function()
 
     it("keeps drag handles and resize grips out of navigation, including when created in combat", function()
         local env = LoadWithGamepad(forever, true, true)
-        env.addon.UpdateDCIFrame(false)
+        env.addon.UpdateDCIFrame()
         assert.is_nil(env.navIgnored[env.DCI_DragFrame])
         SetCombat(env, false)
         assert.is_true(env.navIgnored[env.DCI_DragFrame])
@@ -123,6 +128,23 @@ describe("Forever controller support", function()
         assert.is_true(env.focused[frame])
         frame.CloseButton:Fire("OnClick")
         assert.is_nil(env.focused[frame])
+    end)
+
+    it("makes rows added to an open window reachable", function()
+        local env = LoadWithGamepad(forever)
+        env.putItem(0, 1, 10)
+        env.addon.ToggleDCIFrame()
+        assert.is_nil(env.SmartNavigation.refreshed)
+        env.putItem(0, 2, 20)
+        env.updateBags(0)
+        assert.equals(1, env.SmartNavigation.refreshed)
+        assert.equals(env.DCIFrame, env.SmartNavigation.refreshedFrame)
+        env.updateBags(0)
+        assert.equals(1, env.SmartNavigation.refreshed)
+        SetCombat(env, true)
+        env.putItem(0, 3, 30)
+        env.updateBags(0)
+        assert.is_true(env.DCI_Item3:IsShown())
     end)
 
     it("ignores the focused item from its icon and moves the cursor off a removed row", function()

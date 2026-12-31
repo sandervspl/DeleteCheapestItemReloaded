@@ -149,9 +149,10 @@ local function SkinMainWindow()
     SkinWindowShell(DCIFrame)
     SkinWidget("Inset", DCI_BottomSection_Inset)
     SkinWidget("ScrollBar", DCI_ScrollParent.ScrollBar)
-    for i = 1, DCI.MAX_ITEM_FRAMES do
-        SkinWidget("Button", _G["DCI_DeleteButton" .. i])
-        SkinWidget("StateButtonLabel", _G["DCI_DeleteButton" .. i])
+    -- Item rows are skinned as they are created or, for a late skin, here.
+    for _, row in ipairs(DCI.ItemRows) do
+        SkinWidget("Button", row.deleteButton)
+        SkinWidget("StateButtonLabel", row.deleteButton)
     end
     -- Item textures, quality colors, money strings and selection glow stay semantic.
     SkinFonts(DCIFrame)
@@ -185,7 +186,6 @@ DCI.ADDON_VERSION = C_AddOns.GetAddOnMetadata(addonName, "Version")
 if not DCI.ADDON_VERSION or DCI.ADDON_VERSION:find("@", 1, true) then
     DCI.ADDON_VERSION = "7.0.0-dev"
 end
-DCI.MAX_ITEM_FRAMES = 100
 DCI.PRICE_TYPE_VENDOR, DCI.PRICE_TYPE_AUCTION, DCI.PRICE_TYPE_BEST = 1,2,3
 DCI.DEBUG_OUTPUT_FORCED, DCI.DEBUG_OUTPUT_INFO, DCI.DEBUG_OUTPUT_WARNING, DCI.DEBUG_OUTPUT_ERROR = 0,1,2,3
 DCI.FRAME_PANEL, DCI.FRAME_CHECKBOX, DCI.FRAME_DROPDOWN, DCI.FRAME_FONTSTRING, DCI.FRAME_EDITBOX = 0,1,2,3,4
@@ -198,6 +198,10 @@ local pendingBagVisibilityUpdate
 local bagWindowAutoOpened
 local inventoryWindowDismissed
 local lootWindowDismissed
+local pendingItemInfoUpdate
+-- Main window rows, created as the list first needs them and then reused.
+local itemRows = {}
+DCI.ItemRows = itemRows
 
 local function IsLootFrameOpen()
     -- Replacement loot UIs may keep Blizzard's frame hidden throughout a session.
@@ -255,7 +259,7 @@ DCI.ItemInfo = setmetatable({}, {
                     DCI.DebugPrint("itemID is nil in metatable function", DCI.DEBUG_OUTPUT_WARNING)
                 elseif property == "name" or property == "link" or property == "quality" or property == "icon" or property == "vendorPricePer" or property == "maxStackSize" then
                     -- Item data can be unavailable until GET_ITEM_INFO_RECEIVED.
-                    DCI.DebugPrint(string.format("Item Info Lookup: C_Item.GetItemInfo(%s)", itemID))
+                    DCI.DebugFormat("Item Info Lookup: C_Item.GetItemInfo(%s)", itemID)
                     local info = {}
                     local itemLevel, minLevel, itemType, subType, stackSize, equipLoc
                     info.name, info.link, info.quality, itemLevel, minLevel, itemType, subType, stackSize, equipLoc, info.icon, info.vendorPricePer = C_Item.GetItemInfo(itemID)
@@ -272,7 +276,7 @@ DCI.ItemInfo = setmetatable({}, {
                     local info = {}
                     if DCI.UseAuctionPrices() and not (DCI.db.AuctionPriceHidePoorQuality and DCI.ItemInfo[itemID].quality == 0) then
                         --auctions enabled and settings allow this quality 
-                        DCI.DebugPrint(string.format("Item Info Lookup: DCI.GetAuctionPriceByItemID(%s)", itemID))
+                        DCI.DebugFormat("Item Info Lookup: DCI.GetAuctionPriceByItemID(%s)", itemID)
                         local vendorPricePer = DCI.ItemInfo[itemID].vendorPricePer
                         if vendorPricePer == nil then return nil end
                         local auctionPricePer = DCI.GetAuctionPriceByItemID(itemID)
@@ -350,6 +354,15 @@ function DCI.DebugPrint(message, outputType)
     DEFAULT_CHAT_FRAME:AddMessage("|cff7f7fff" .. "[" .. DCI.ADDON_TITLE .. "] " .. colorCode .. message .. "|r")
 end
 
+-- Formats only when debug output is on, so disabled output costs no string work.
+-- Every argument is converted with DCI.dump; use %s for all of them.
+function DCI.DebugFormat(message, ...)
+    if DCI.DebugOutput == nil or DCI.DEBUG_OUTPUT_INFO < DCI.DebugOutput then return end
+    local count, args = select("#", ...), { ... }
+    for i = 1, count do args[i] = DCI.dump(args[i]) end
+    DCI.DebugPrint(string.format(message, unpack(args, 1, count)))
+end
+
 -- Focused visibility diagnostics, separate from the verbose item/price debug output.
 function DCI.TraceWindow(reason, force)
     if not force and not DCI.WindowDebug and not DCI.DebugOutput then return end
@@ -414,16 +427,15 @@ function DCI.HookLootFrame()
     LootFrame:HookScript("OnHide", function() DCI.TraceWindow("LootFrame hidden") end)
 end
 
--- Classic's bag frames open and close without BAG_OPEN/BAG_CLOSED; Forever uses callbacks instead.
+-- Bag frames can open and close without BAG_OPEN/BAG_CLOSED, so follow the frames themselves.
 function DCI.HookBagFrames()
-    if isForever then return end
-    for i = 1, NUM_CONTAINER_FRAMES or 0 do
-        local frame = _G["ContainerFrame" .. i]
-        if frame then
-            frame:HookScript("OnShow", DCI.QueueInventoryVisibilityUpdate)
-            frame:HookScript("OnHide", DCI.QueueInventoryVisibilityUpdate)
-        end
+    local function HookVisibility(frame)
+        if not frame then return end
+        frame:HookScript("OnShow", DCI.QueueInventoryVisibilityUpdate)
+        frame:HookScript("OnHide", DCI.QueueInventoryVisibilityUpdate)
     end
+    for i = 1, NUM_CONTAINER_FRAMES or 0 do HookVisibility(_G["ContainerFrame" .. i]) end
+    if isForever then HookVisibility(ContainerFrameCombinedBags) end
 end
 
 function DCI.HandleSlashCommand(message)
@@ -560,7 +572,7 @@ function DCI.UseAuctionPrices(forceEnabled)
             DCI_AuctionSource = ERROR_CAPS 
             return false
         end
-        DCI.DebugPrint("Auction API was found: " .. DCI_AuctionSource)
+        DCI.DebugFormat("Auction API was found: %s", DCI_AuctionSource)
     end
 
     --if we made it this far (api exists), then go by the global user setting
@@ -1190,7 +1202,7 @@ function DCI.CountFreeBagSlots()
         end
     end
 
-    DCI.DebugPrint("Free bag slots: " .. freeSlots)
+    DCI.DebugFormat("Free bag slots: %s", freeSlots)
 
     return freeSlots
 end
@@ -1364,15 +1376,180 @@ local function FinishWindowDrag()
     DCI.db.WindowPosition = { point = point, relativePoint = relativePoint, x = x, y = y }
 end
 
+local function LayoutItemRow(row, width)
+    row:SetWidth(width - 32)
+    row.infoBackground:SetWidth(width - 140 - ITEM_ICON_INSET)
+    row.textTopLeft:SetWidth(width - 154)
+end
+
 local function LayoutMainWindow(frame, width, height)
     DCI_ScrollParent:SetSize(width - 29, height - 85)
     DCI_ScrollChild:SetWidth(width - 29)
-    for i = 1, DCI.MAX_ITEM_FRAMES do
-        local row = _G["DCI_Item" .. i]
-        row:SetWidth(width - 32)
-        row.DCI_InfoBackground:SetWidth(width - 140)
-        _G["DCI_ItemInfo_TextTopLeft" .. i]:SetWidth(width - 154)
+    for _, row in ipairs(itemRows) do LayoutItemRow(row, width) end
+end
+
+local function ShowRowTooltip(button, bagItem, offsetY, ...)
+    GameTooltip:SetOwner(button, "ANCHOR_NONE")
+    GameTooltip:SetPoint("BOTTOMLEFT", button, "TOPRIGHT", 0, offsetY)
+    GameTooltip:SetBagItem(bagItem.bag, bagItem.slot)
+    GameTooltip:Show()
+
+    DCI_SecondTooltip:SetOwner(DCIFrame, 'ANCHOR_NONE')
+    DCI_SecondTooltip:SetPoint("TOPLEFT", GameTooltip, "BOTTOMLEFT", 0, 0)
+    DCI_SecondTooltip:SetText(...)
+    DCI_SecondTooltip:Show()
+end
+
+-- Row handlers are set once and read the item the row currently shows.
+local function ItemIcon_OnEnter(self)
+    local row = self.row
+    local bagItem = row.bagItem
+    DCI.DebugPrint("Mouseover item icon, show ignore button")
+    ShowRowTooltip(self, bagItem, -2, L["Click to add this item to the Ignore List"], 1, 1, 1, 0.75)
+
+    -- Controller focus stays on the icon, so it handles the click itself.
+    if DCI.Gamepad.IsActive() then return end
+    DCI_IgnoreButton.itemNum = row.itemNum
+    DCI_IgnoreButton.itemID = bagItem.itemID
+    DCI_IgnoreButton.variantKey = bagItem.variantKey
+    DCI_IgnoreButton:SetPoint("CENTER", row.iconTexture)
+    DCI_IgnoreButton:Show()
+end
+
+-- With a mouse, the overlay covers the icon and owns the tooltips until it is left.
+local function ItemIcon_OnLeave()
+    if DCI_IgnoreButton:IsShown() then return end
+    GameTooltip:Hide()
+    DCI_SecondTooltip:Hide()
+end
+
+local function ItemIcon_OnClick(self)
+    if not DCI.Gamepad.IsActive() then return end
+    DCI.SaveIgnoredItem(self.row.bagItem.itemID)
+    DCI.UpdateDCIFrame(false)
+end
+
+local function DeleteButton_OnEnter(self)
+    local row = self.row
+    DCIFrame.DCI_HoveredDeleteButton = self
+    ShowRowTooltip(self, row.bagItem, 1,
+        row.sellsItem and L["Click to SELL this item"] or L["Click to DELETE this item"], 1, 0, 0, 1)
+end
+
+local function DeleteButton_OnLeave()
+    DCIFrame.DCI_HoveredDeleteButton = nil
+    GameTooltip:Hide()
+    DCI_SecondTooltip:Hide()
+end
+
+local function DeleteButton_OnClick(self)
+    local bagItem = self.row.bagItem
+    if self.row.sellsItem then
+        DCI.SellBagItem(bagItem.bag, bagItem.slot, bagItem)
+        return
     end
+    local selectedLootSlot = LootFrame and LootFrame.DCI_LootIndexUserClick
+    DCI.ConfirmAndDeleteBagItem(bagItem.bag, bagItem.slot, bagItem, function()
+        if DCI.db.Auto_Loot and DCI.windowContext == WINDOW_CONTEXT_LOOT
+            and IsLootFrameOpen() then
+            DCI.TakeItemsFromLootWindow(selectedLootSlot)
+            LootFrame.DCI_LootIndexUserClick = nil
+            DCI.UpdateDCIFrame(false)
+        end
+    end)
+end
+
+local function CreateItemRow(itemNum)
+    --item parent
+    local ItemParent = CreateFrame("Frame", "DCI_Item" ..itemNum, DCI_ScrollChild)
+    ItemParent:SetPoint("TOPLEFT", DCI_ScrollChild, "TOPLEFT", 3, -5 + (itemNum-1) * -41)
+    ItemParent:SetSize(258, 44)
+    --ItemParent:SetPoint("BOTTOMRIGHT", DCI_ScrollChild, "TOPRIGHT", 0, -5 + (itemNum-0) * -41 - 3) --height padded to fine tune scroll stop
+
+    --item icon
+    local ItemIcon = CreateFrame("Button", "DCI_ItemIcon" ..itemNum, ItemParent)
+    ItemIcon:SetSize(38, 38)
+    ItemIcon:SetPoint("TOPLEFT", ItemParent, "TOPLEFT", ITEM_ICON_INSET, 0)
+    ItemIcon:SetFrameLevel(4)
+    local ItemIconTexture = ItemIcon:CreateTexture("DCI_ItemIconTexture" ..itemNum, "BACKGROUND")
+    ItemIconTexture:SetAllPoints(ItemIcon)
+
+    --show the quantity
+    local ItemIconCountText = ItemIcon:CreateFontString("DCI_ItemIconCountText" ..itemNum, "OVERLAY", "NumberFontNormal")
+    ItemIconCountText:SetPoint("BOTTOMRIGHT", ItemIcon, "BOTTOMRIGHT", -2, 2)
+
+    --marks items stored in the reagent bag (same leaf atlas as Baganator's reagents toggle)
+    local ReagentBagIcon = ItemIcon:CreateTexture("DCI_ItemReagentBagIcon" ..itemNum, "OVERLAY")
+    ReagentBagIcon:SetSize(18, 18)
+    ReagentBagIcon:SetPoint("TOPLEFT", ItemIcon, "TOPLEFT", 2, -1)
+    ReagentBagIcon:SetAtlas("Professions_Tracking_Herb")
+    ReagentBagIcon:Hide()
+
+    --item info box background
+    local ItemInfo_Bg = ItemParent:CreateTexture(nil, "BACKGROUND")
+    ItemInfo_Bg:SetTexture(136796)
+    ItemInfo_Bg:SetVertexColor(0.5, 0.5, 0.5, 1)
+    ItemInfo_Bg:SetPoint("TOPLEFT", ItemIcon, "TOPRIGHT", 5, 0)
+    ItemInfo_Bg:SetSize(150 - ITEM_ICON_INSET, 38)
+    ItemInfo_Bg:SetTexCoord(0.08, 0.92, 0.18, 0.82)
+
+    --glow texture for highlight (start out hidden)
+    local GlowTexture = ItemParent:CreateTexture("DCI_ItemGlowTexture" ..itemNum, "OVERLAY")
+    GlowTexture:SetTexture("Interface/Buttons/UI-ActionButton-Border")
+    GlowTexture:SetBlendMode("ADD")  -- ADD blend mode for a glow effect
+    GlowTexture:SetTexCoord(0.28, 0.72, 0.28, 0.72)
+    GlowTexture:SetPoint("LEFT", DCI_ScrollChild, "LEFT", 3, 0)
+    GlowTexture:SetPoint("RIGHT", DCI_ScrollChild, "RIGHT", -2, 0)
+    GlowTexture:SetPoint("TOP", ItemIcon, "TOP", 0, 1)
+    GlowTexture:SetPoint("BOTTOM", ItemIcon, "BOTTOM", 0, -1)
+    GlowTexture:SetVertexColor(1, 0, 0, 0.65)  -- Adjust the alpha value to control the intensity of the glow
+    GlowTexture:Hide()
+
+    --display item name/values
+    local ItemInfo_TextTopLeft = ItemParent:CreateFontString("DCI_ItemInfo_TextTopLeft"..itemNum, "OVERLAY", "GameFontNormal")
+    ItemInfo_TextTopLeft:SetPoint("TOPLEFT", ItemInfo_Bg, "TOPLEFT", 7, -5)
+    ItemInfo_TextTopLeft:SetJustifyH("LEFT")
+    ItemInfo_TextTopLeft:SetWordWrap(false)
+    local ItemInfo_TextTopRight = ItemParent:CreateFontString("DCI_ItemInfo_TextTopRight"..itemNum, "OVERLAY", "GameFontNormal")
+    ItemInfo_TextTopRight:SetPoint("TOPRIGHT", ItemInfo_Bg, "TOPRIGHT", -7, -5)
+    ItemInfo_TextTopRight:SetText(" ") --to ensure relative positioning works
+    local ItemInfo_TextBottomLeft = ItemParent:CreateFontString("DCI_ItemInfo_TextBottomLeft"..itemNum, "OVERLAY", "GameFontNormal")
+    ItemInfo_TextBottomLeft:SetPoint("TOPLEFT", ItemInfo_TextTopLeft, "BOTTOMLEFT", 0, -5)
+    local ItemInfo_TextBottomRight = ItemParent:CreateFontString("DCI_ItemInfo_TextBottomRight"..itemNum, "OVERLAY", "GameFontNormal")
+    ItemInfo_TextBottomRight:SetPoint("TOPRIGHT", ItemInfo_TextTopRight, "BOTTOMRIGHT", 0, -5)
+
+    --show delete button
+    local DeleteButton = CreateFrame("Button", "DCI_DeleteButton" ..itemNum, ItemParent, "UIPanelButtonTemplate")
+    DeleteButton:SetText(DELETE)
+    DeleteButton:SetSize(60, 32)
+    DeleteButton:SetPoint("LEFT", ItemInfo_Bg, "RIGHT", 3, 0)
+
+    ItemIcon.row, DeleteButton.row = ItemParent, ItemParent
+    ItemIcon:SetScript("OnEnter", ItemIcon_OnEnter)
+    ItemIcon:SetScript("OnLeave", ItemIcon_OnLeave)
+    ItemIcon:SetScript("OnClick", ItemIcon_OnClick)
+    DeleteButton:SetScript("OnEnter", DeleteButton_OnEnter)
+    DeleteButton:SetScript("OnLeave", DeleteButton_OnLeave)
+    DeleteButton:SetScript("OnClick", DeleteButton_OnClick)
+
+    ItemParent.itemNum = itemNum
+    ItemParent.iconTexture = ItemIconTexture
+    ItemParent.countText = ItemIconCountText
+    ItemParent.reagentBagIcon = ReagentBagIcon
+    ItemParent.glowTexture = GlowTexture
+    ItemParent.infoBackground = ItemInfo_Bg
+    ItemParent.textTopLeft = ItemInfo_TextTopLeft
+    ItemParent.textTopRight = ItemInfo_TextTopRight
+    ItemParent.textBottomLeft = ItemInfo_TextBottomLeft
+    ItemParent.textBottomRight = ItemInfo_TextBottomRight
+    ItemParent.deleteButton = DeleteButton
+    itemRows[itemNum] = ItemParent
+
+    LayoutItemRow(ItemParent, DCIFrame:GetWidth())
+    SkinWidget("Button", DeleteButton)
+    SkinWidget("StateButtonLabel", DeleteButton)
+    if ellesmereSkin then SkinFonts(ItemParent) end
+    return ItemParent
 end
 
 --function to create and show a frame with cheapest items
@@ -1523,74 +1700,6 @@ function DCI.CreateDCIFrame()
     DCI_ScrollParent:SetScrollChild(DCI_ScrollChild)
     DCI_ScrollParent.ScrollBar.scrollStep = 41
 
-    --pre-create bag item frames
-    for itemNum = 1,DCI.MAX_ITEM_FRAMES do
-        --item parent
-        local ItemParent = CreateFrame("Frame", "DCI_Item" ..itemNum, DCI_ScrollChild)
-        ItemParent:SetPoint("TOPLEFT", DCI_ScrollChild, "TOPLEFT", 3, -5 + (itemNum-1) * -41)
-        ItemParent:SetSize(258, 44)
-        --ItemParent:SetPoint("BOTTOMRIGHT", DCI_ScrollChild, "TOPRIGHT", 0, -5 + (itemNum-0) * -41 - 3) --height padded to fine tune scroll stop
-
-        --item icon
-        local ItemIcon = CreateFrame("Button", "DCI_ItemIcon" ..itemNum, ItemParent)
-        ItemIcon:SetSize(38, 38)
-        ItemIcon:SetPoint("TOPLEFT", ItemParent, "TOPLEFT", ITEM_ICON_INSET, 0)
-        ItemIcon:SetFrameLevel(4)
-        local ItemIconTexture = ItemIcon:CreateTexture("DCI_ItemIconTexture" ..itemNum, "BACKGROUND")
-        ItemIconTexture:SetAllPoints(ItemIcon)
-
-        --show the quantity
-        local ItemIconCountText = ItemIcon:CreateFontString("DCI_ItemIconCountText" ..itemNum, "OVERLAY", "NumberFontNormal")
-        ItemIconCountText:SetPoint("BOTTOMRIGHT", ItemIcon, "BOTTOMRIGHT", -2, 2)
-
-        --marks items stored in the reagent bag (same leaf atlas as Baganator's reagents toggle)
-        local ReagentBagIcon = ItemIcon:CreateTexture("DCI_ItemReagentBagIcon" ..itemNum, "OVERLAY")
-        ReagentBagIcon:SetSize(18, 18)
-        ReagentBagIcon:SetPoint("TOPLEFT", ItemIcon, "TOPLEFT", 2, -1)
-        ReagentBagIcon:SetAtlas("Professions_Tracking_Herb")
-        ReagentBagIcon:Hide()
-
-        --item info box background
-        local ItemInfo_Bg = ItemParent:CreateTexture("ItemInfo_Bg", "BACKGROUND")
-        ItemInfo_Bg:SetTexture(136796)
-        ItemInfo_Bg:SetVertexColor(0.5, 0.5, 0.5, 1)
-        ItemInfo_Bg:SetPoint("TOPLEFT", ItemIcon, "TOPRIGHT", 5, 0)
-        ItemParent.DCI_InfoBackground = ItemInfo_Bg
-        ItemInfo_Bg:SetSize(150 - ITEM_ICON_INSET, 38)
-        ItemInfo_Bg:SetTexCoord(0.08, 0.92, 0.18, 0.82)
-
-        --glow texture for highlight (start out hidden)
-        local GlowTexture = ItemParent:CreateTexture("DCI_ItemGlowTexture" ..itemNum, "OVERLAY")
-        GlowTexture:SetTexture("Interface/Buttons/UI-ActionButton-Border")
-        GlowTexture:SetBlendMode("ADD")  -- ADD blend mode for a glow effect
-        GlowTexture:SetTexCoord(0.28, 0.72, 0.28, 0.72)
-        GlowTexture:SetPoint("LEFT", DCI_ScrollChild, "LEFT", 3, 0)
-        GlowTexture:SetPoint("RIGHT", DCI_ScrollChild, "RIGHT", -2, 0)
-        GlowTexture:SetPoint("TOP", ItemIcon, "TOP", 0, 1)
-        GlowTexture:SetPoint("BOTTOM", ItemIcon, "BOTTOM", 0, -1)
-        GlowTexture:SetVertexColor(1, 0, 0, 0.65)  -- Adjust the alpha value to control the intensity of the glow
-        GlowTexture:Hide()
-
-        --display item name/values
-        local ItemInfo_TextTopLeft = ItemParent:CreateFontString("DCI_ItemInfo_TextTopLeft"..itemNum, "OVERLAY", "GameFontNormal")
-        ItemInfo_TextTopLeft:SetPoint("TOPLEFT", ItemInfo_Bg, "TOPLEFT", 7, -5)
-        ItemInfo_TextTopLeft:SetJustifyH("LEFT")
-        ItemInfo_TextTopLeft:SetWordWrap(false)
-        local ItemInfo_TextTopRight = ItemParent:CreateFontString("DCI_ItemInfo_TextTopRight"..itemNum, "OVERLAY", "GameFontNormal")
-        ItemInfo_TextTopRight:SetPoint("TOPRIGHT", ItemInfo_Bg, "TOPRIGHT", -7, -5)
-        ItemInfo_TextTopRight:SetText(" ") --to ensure relative positioning works
-        local ItemInfo_TextBottomLeft = ItemParent:CreateFontString("DCI_ItemInfo_TextBottomLeft"..itemNum, "OVERLAY", "GameFontNormal")
-        ItemInfo_TextBottomLeft:SetPoint("TOPLEFT", ItemInfo_TextTopLeft, "BOTTOMLEFT", 0, -5)
-        local ItemInfo_TextBottomRight = ItemParent:CreateFontString("DCI_ItemInfo_TextBottomRight"..itemNum, "OVERLAY", "GameFontNormal")
-        ItemInfo_TextBottomRight:SetPoint("TOPRIGHT", ItemInfo_TextTopRight, "BOTTOMRIGHT", 0, -5)
-
-        --show delete button
-        local DeleteButton = CreateFrame("Button", "DCI_DeleteButton" ..itemNum, ItemParent, "UIPanelButtonTemplate")
-        DeleteButton:SetText(DELETE)
-        DeleteButton:SetSize(60, 32)
-        DeleteButton:SetPoint("LEFT", ItemInfo_Bg, "RIGHT", 3, 0)
-    end
-
     --movable single ignore button
     local IgnoreButton = CreateFrame("Button", "DCI_IgnoreButton", DCI_ScrollChild, "UIPanelSquareButton")
     IgnoreButton:SetSize(44, 44)
@@ -1632,7 +1741,9 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
     --parameter: showFrameAfterUpdate - default true
     --this controls two things: Show()ing the frame at the end, and resetting the scrollbar position to top
     if showFrameAfterUpdate == nil then showFrameAfterUpdate = true end
-    DCI.DebugPrint("UpdateDCIFrame " .. (showFrameAfterUpdate and "true" or "false"))
+    -- A hidden window is rebuilt when it is next shown.
+    if not showFrameAfterUpdate and not DCIFrame:IsShown() then return end
+    DCI.DebugFormat("UpdateDCIFrame %s", showFrameAfterUpdate)
 
     -- initialize
     -----------------
@@ -1641,7 +1752,6 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
     if DCIFrame == nil or DCI_TitleText == nil then
         --make frame if its missing
         DCI.CreateDCIFrame()
-        if not showFrameAfterUpdate then DCI.HideWindow("initializing hidden window") end
     elseif showFrameAfterUpdate then
         --reset scroll
         DCI_ScrollParent:SetVerticalScroll(0);
@@ -1650,7 +1760,6 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
     if DCI.db.HideWindowTitle then DCI_TitleText:Hide() else DCI_TitleText:Show() end
 
     DCIFrame:DCI_ApplySize()
-    local extraWidth = DCIFrame:GetWidth() - 290
 
     --quit if player is in combat based on global AllowInCombat
     if DCI.db.AllowInCombat == false and UnitAffectingCombat("player") then
@@ -1716,7 +1825,7 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
             for i = 1,#lootItems do
                 if lootItems[i].lootIndex == LootFrame.DCI_LootIndexUserClick then
                     itemIndexToLoot = i
-                    DCI.DebugPrint("Overwriting item to loot with player choice " .. itemIndexToLoot)
+                    DCI.DebugFormat("Overwriting item to loot with player choice %s", itemIndexToLoot)
                     break
                 end
             end
@@ -1782,7 +1891,7 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
         end
 
         --anchor to mail window
-        DCI.DebugPrint("Anchoring to mail window " .. selectedMailFrame:GetName())
+        DCI.DebugFormat("Anchoring to mail window %s", selectedMailFrame:GetName())
         AnchorWindow("TOPLEFT", selectedMailFrame, "TOPRIGHT", 10, 0)
 
         --set hook to hide with openmail frame
@@ -1864,224 +1973,135 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
     --get sorted bag items array
     DCI.DebugPrint("Updating displayed items")
     local bagItems = DCI.GetSortedBagItems()
-    DCI_ScrollChild:SetSize(DCIFrame:GetWidth() - 29, math.max(1, math.min(#bagItems, DCI.MAX_ITEM_FRAMES) * 41 + 8))
+    DCI_ScrollChild:SetSize(DCIFrame:GetWidth() - 29, #bagItems * 41 + 8)
 
     --loop through bag item frames
     local highlightCount = 0
-    for itemNum = 1,DCI.MAX_ITEM_FRAMES do
-        local ItemParent = _G['DCI_Item'..itemNum]
-        local bagItem = bagItems[itemNum]
+    local previousRowCount = #itemRows
+    for itemNum, bagItem in ipairs(bagItems) do
+        local row = itemRows[itemNum] or CreateItemRow(itemNum)
+        row.bagItem = bagItem
+        local ItemIconTexture = row.iconTexture
+        local ItemIconCountText = row.countText
+        local ItemReagentBagIcon = row.reagentBagIcon
+        local ItemGlowTexture = row.glowTexture
+        local ItemInfoTopLeft = row.textTopLeft
+        local ItemInfoTopRight = row.textTopRight
+        local ItemInfoBottomLeft = row.textBottomLeft
+        local ItemInfoBottomRight = row.textBottomRight
+        row:Show()
 
-        --hide item frames beyond our item count
-        if itemNum > #bagItems then
-            ItemParent:Hide()
+        local maxStackSize = DCI.ItemInfo[bagItem.itemID].maxStackSize
+        local function valueString(total)
+            return DCI.GetStackValueString(total, bagItem.quantity, maxStackSize)
+        end
+
+        --item icon texture + quantity
+        ItemIconTexture:SetTexture(C_Item.GetItemIconByID(bagItem.itemID))
+        local count = tostring(bagItem.quantity)
+        if DCI.db.ShowFullStackValues and maxStackSize and maxStackSize > 1 then
+            count = count .. "|cff888888/" .. maxStackSize .. "|r"
+        end
+        ItemIconCountText:SetFontObject(DCI.db.ShowFullStackValues and "GameFontNormalSmall" or "NumberFontNormal")
+        ItemIconCountText:SetText(count)
+        if bagItem.isInReagentBag then ItemReagentBagIcon:Show() else ItemReagentBagIcon:Hide() end
+
+        --grey out poor quality
+        if bagItem.quality == 0 then
+            ItemIconTexture:SetAlpha(0.5)
+            ItemIconCountText:SetAlpha(0.5)
         else
-            --local frame handles
-            local ItemIcon = _G['DCI_ItemIcon'..itemNum]
-            local ItemIconTexture = _G['DCI_ItemIconTexture'..itemNum]
-            local ItemIconCountText = _G['DCI_ItemIconCountText' ..itemNum]
-            local ItemReagentBagIcon = _G['DCI_ItemReagentBagIcon' ..itemNum]
-            local ItemGlowTexture = _G['DCI_ItemGlowTexture' ..itemNum]
-            local ItemInfoTopLeft = _G['DCI_ItemInfo_TextTopLeft'..itemNum]
-            local ItemInfoTopRight = _G['DCI_ItemInfo_TextTopRight'..itemNum]
-            local ItemInfoBottomLeft = _G['DCI_ItemInfo_TextBottomLeft'..itemNum]
-            local ItemInfoBottomRight = _G['DCI_ItemInfo_TextBottomRight'..itemNum]
-            local DeleteButton = _G['DCI_DeleteButton'..itemNum]
+            ItemIconTexture:SetAlpha(1)
+            ItemIconCountText:SetAlpha(1)
+        end
 
-            --show item
-            ItemParent:Show()
-
-            -- Reserve room for the optional full-stack value without crowding the labels.
-            ItemParent:SetWidth(258 + extraWidth)
-            ItemParent.DCI_InfoBackground:SetWidth(150 - ITEM_ICON_INSET + extraWidth)
-            local maxStackSize = DCI.ItemInfo[bagItem.itemID].maxStackSize
-            local function valueString(total)
-                return DCI.GetStackValueString(total, bagItem.quantity, maxStackSize)
-            end
-
-            --item icon texture + quantity
-            ItemIconTexture:SetTexture(C_Item.GetItemIconByID(bagItem.itemID))
-            local count = tostring(bagItem.quantity)
-            if DCI.db.ShowFullStackValues and maxStackSize and maxStackSize > 1 then
-                count = count .. "|cff888888/" .. maxStackSize .. "|r"
-            end
-            ItemIconCountText:SetFontObject(DCI.db.ShowFullStackValues and "GameFontNormalSmall" or "NumberFontNormal")
-            ItemIconCountText:SetText(count)
-            if bagItem.isInReagentBag then ItemReagentBagIcon:Show() else ItemReagentBagIcon:Hide() end
-
-            --grey out poor quality
-            if bagItem.quality == 0 then
-                ItemIconTexture:SetAlpha(0.5)
-                ItemIconCountText:SetAlpha(0.5)
-            else
-                ItemIconTexture:SetAlpha(1)
-                ItemIconCountText:SetAlpha(1)
-            end
-
-            -- Glow texture for items that are more valuable than the loot
-            ItemGlowTexture:Hide()
-            if numItemsToReceive == 1 and totalValueToReceieve > 0 and lootItems and itemIndexToLoot and not lootItems[itemIndexToLoot].isQuestItem then
-                local bagItemComparePrice = 0
-                if DCI.db.CompareByPrice == 1 or not DCI.UseAuctionPrices() then
-                    bagItemComparePrice = bagItem.vendorPriceTotal
-                elseif DCI.db.CompareByPrice == 2 then
-                    if bagItem.auctionPriceTotal ~= nil then
-                        bagItemComparePrice = bagItem.auctionPriceTotal
-                    else
-                        bagItemComparePrice = bagItem.vendorPriceTotal
-                    end
-                elseif DCI.db.CompareByPrice == 3 then
-                    bagItemComparePrice = bagItem.bestPriceTotal
-                end
-
-                if bagItemComparePrice >= totalValueToReceieve then
-                    highlightCount = highlightCount + 1
-                    ItemGlowTexture:Show()
-                end
-            end
-
-            --display item values
-            if DCI.UseAuctionPrices() and DCI.db.ShowBothPrices then
-                --top line vendor price
-                ItemInfoTopLeft:SetText(L["Vendor"])
-                ItemInfoTopRight:SetText(valueString(bagItem.vendorPriceTotal))
-                ItemInfoTopRight:Show()
-
-                --bottom line vendor price
-                ItemInfoBottomLeft:SetText(L["Auction"])
-                if bagItem.auctionPriceTotal and bagItem.auctionPriceTotal > 0 then
-                    ItemInfoBottomRight:SetText(valueString(bagItem.auctionPriceTotal))
-                    --grey auction price if cheaper than vendor based on global AuctionGreyUnderVendor
-                    if DCI.db.AuctionGreyUnderVendor and bagItem.auctionPriceTotal <= bagItem.vendorPriceTotal then
-                        ItemInfoBottomLeft:SetTextColor(0.3,0.3,0.3)
-                        ItemInfoBottomRight:SetTextColor(0.3,0.3,0.3)
-                    else
-                        ItemInfoBottomLeft:SetTextColor(1,0.82,0)
-                        ItemInfoBottomRight:SetTextColor(1,0.82,0)
-                    end
+        -- Glow texture for items that are more valuable than the loot
+        ItemGlowTexture:Hide()
+        if numItemsToReceive == 1 and totalValueToReceieve > 0 and lootItems and itemIndexToLoot and not lootItems[itemIndexToLoot].isQuestItem then
+            local bagItemComparePrice = 0
+            if DCI.db.CompareByPrice == 1 or not DCI.UseAuctionPrices() then
+                bagItemComparePrice = bagItem.vendorPriceTotal
+            elseif DCI.db.CompareByPrice == 2 then
+                if bagItem.auctionPriceTotal ~= nil then
+                    bagItemComparePrice = bagItem.auctionPriceTotal
                 else
-                    ItemInfoBottomRight:SetText("- ")
+                    bagItemComparePrice = bagItem.vendorPriceTotal
+                end
+            elseif DCI.db.CompareByPrice == 3 then
+                bagItemComparePrice = bagItem.bestPriceTotal
+            end
+
+            if bagItemComparePrice >= totalValueToReceieve then
+                highlightCount = highlightCount + 1
+                ItemGlowTexture:Show()
+            end
+        end
+
+        --display item values
+        if DCI.UseAuctionPrices() and DCI.db.ShowBothPrices then
+            --top line vendor price
+            ItemInfoTopLeft:SetText(L["Vendor"])
+            ItemInfoTopRight:SetText(valueString(bagItem.vendorPriceTotal))
+            ItemInfoTopRight:Show()
+
+            --bottom line vendor price
+            ItemInfoBottomLeft:SetText(L["Auction"])
+            if bagItem.auctionPriceTotal and bagItem.auctionPriceTotal > 0 then
+                ItemInfoBottomRight:SetText(valueString(bagItem.auctionPriceTotal))
+                --grey auction price if cheaper than vendor based on global AuctionGreyUnderVendor
+                if DCI.db.AuctionGreyUnderVendor and bagItem.auctionPriceTotal <= bagItem.vendorPriceTotal then
                     ItemInfoBottomLeft:SetTextColor(0.3,0.3,0.3)
                     ItemInfoBottomRight:SetTextColor(0.3,0.3,0.3)
+                else
+                    ItemInfoBottomLeft:SetTextColor(1,0.82,0)
+                    ItemInfoBottomRight:SetTextColor(1,0.82,0)
                 end
             else
-                --top line item name
-                local r,g,b,hex = C_Item.GetItemQualityColor(bagItem.quality)
-                ItemInfoTopLeft:SetText("|c" .. hex .. (bagItem.name or "") .. "|r")
-                ItemInfoTopRight:Hide()
+                ItemInfoBottomRight:SetText("- ")
+                ItemInfoBottomLeft:SetTextColor(0.3,0.3,0.3)
+                ItemInfoBottomRight:SetTextColor(0.3,0.3,0.3)
+            end
+        else
+            --top line item name
+            local r,g,b,hex = C_Item.GetItemQualityColor(bagItem.quality)
+            ItemInfoTopLeft:SetText("|c" .. hex .. (bagItem.name or "") .. "|r")
+            ItemInfoTopRight:Hide()
 
-                --bottom line price
-                if DCI.db.CompareByPrice == DCI.PRICE_TYPE_VENDOR then
-                    --use vendor price
+            --bottom line price
+            if DCI.db.CompareByPrice == DCI.PRICE_TYPE_VENDOR then
+                --use vendor price
+                ItemInfoBottomLeft:SetText(L["Vendor"])
+                ItemInfoBottomRight:SetText(valueString(bagItem.vendorPriceTotal))
+            elseif DCI.db.CompareByPrice == DCI.PRICE_TYPE_AUCTION then
+                --use auction price IF its available
+                if bagItem.auctionPriceTotal then
+                    ItemInfoBottomLeft:SetText(L["Auction"])
+                    ItemInfoBottomRight:SetText(valueString(bagItem.auctionPriceTotal))
+                else
                     ItemInfoBottomLeft:SetText(L["Vendor"])
                     ItemInfoBottomRight:SetText(valueString(bagItem.vendorPriceTotal))
-                elseif DCI.db.CompareByPrice == DCI.PRICE_TYPE_AUCTION then
-                    --use auction price IF its available
-                    if bagItem.auctionPriceTotal then
-                        ItemInfoBottomLeft:SetText(L["Auction"])
-                        ItemInfoBottomRight:SetText(valueString(bagItem.auctionPriceTotal))
-                    else
-                        ItemInfoBottomLeft:SetText(L["Vendor"])
-                        ItemInfoBottomRight:SetText(valueString(bagItem.vendorPriceTotal))
-                    end
-                elseif DCI.db.CompareByPrice == DCI.PRICE_TYPE_BEST then
-                    --use best price
-                    if bagItem.auctionPriceTotal and bagItem.auctionPriceTotal > bagItem.vendorPriceTotal then
-                        ItemInfoBottomLeft:SetText(L["Auction"])
-                        ItemInfoBottomRight:SetText(valueString(bagItem.auctionPriceTotal))
-                    else
-                        ItemInfoBottomLeft:SetText(L["Vendor"])
-                        ItemInfoBottomRight:SetText(valueString(bagItem.vendorPriceTotal))
-                    end
                 end
-                --reset bottom color
-                ItemInfoBottomLeft:SetTextColor(1,0.82,0)
-                ItemInfoBottomRight:SetTextColor(1,0.82,0)
-            end
-
-            --Set script to show tooltip + ignore button on item hover
-            ItemIcon:SetScript("OnEnter", function(self)
-                DCI.DebugPrint("Mouseover item icon, show ignore button")
-                GameTooltip:SetOwner(self, "ANCHOR_NONE")
-                GameTooltip:SetPoint("BOTTOMLEFT", self, "TOPRIGHT", 0, -2)
-                GameTooltip:SetBagItem(bagItem.bag, bagItem.slot)
-                GameTooltip:Show()
-
-                DCI_SecondTooltip:SetOwner(DCIFrame, 'ANCHOR_NONE')
-                DCI_SecondTooltip:SetPoint("TOPLEFT", GameTooltip, "BOTTOMLEFT", 0, 0)
-                DCI_SecondTooltip:SetText(L["Click to add this item to the Ignore List"], 1, 1, 1, 0.75)
-                DCI_SecondTooltip:Show()
-
-                -- Controller focus stays on the icon, so it handles the click itself.
-                if DCI.Gamepad.IsActive() then return end
-                DCI_IgnoreButton.itemNum = itemNum
-                DCI_IgnoreButton.itemID = bagItem.itemID
-                DCI_IgnoreButton.variantKey = bagItem.variantKey
-                DCI_IgnoreButton:SetPoint("CENTER", ItemIconTexture)
-                DCI_IgnoreButton:Show()
-            end)
-            -- With a mouse, the overlay covers the icon and owns the tooltips until it is left.
-            ItemIcon:SetScript("OnLeave", function()
-                if DCI_IgnoreButton:IsShown() then return end
-                GameTooltip:Hide()
-                DCI_SecondTooltip:Hide()
-            end)
-            ItemIcon:SetScript("OnClick", function()
-                if not DCI.Gamepad.IsActive() then return end
-                DCI.SaveIgnoredItem(bagItem.itemID)
-                DCI.UpdateDCIFrame(false)
-            end)
-
-            --change DeleteButton to SELL instead of DELETE at a vendor, if item is vendorable
-            local deleteButton_TooltipText, deleteButton_ButtonText, deleteButton_Function
-            if DCI.db.Auto_Vendor and DCI.windowContext == WINDOW_CONTEXT_VENDOR and bagItem.vendorPriceTotal and bagItem.vendorPriceTotal > 0 then
-                deleteButton_ButtonText = L['Sell']
-                deleteButton_TooltipText = L["Click to SELL this item"]
-                deleteButton_Function = function(bag, slot) DCI.SellBagItem(bag, slot, bagItem) end
-            else
-                deleteButton_ButtonText = DELETE
-                deleteButton_TooltipText = L["Click to DELETE this item"]
-                deleteButton_Function = function(bag, slot)
-                    local selectedLootSlot = LootFrame and LootFrame.DCI_LootIndexUserClick
-                    DCI.ConfirmAndDeleteBagItem(bag, slot, bagItem, function()
-                        if DCI.db.Auto_Loot and DCI.windowContext == WINDOW_CONTEXT_LOOT
-                            and IsLootFrameOpen() then
-                            DCI.TakeItemsFromLootWindow(selectedLootSlot)
-                            LootFrame.DCI_LootIndexUserClick = nil
-                            DCI.UpdateDCIFrame(false)
-                        end
-                    end)
+            elseif DCI.db.CompareByPrice == DCI.PRICE_TYPE_BEST then
+                --use best price
+                if bagItem.auctionPriceTotal and bagItem.auctionPriceTotal > bagItem.vendorPriceTotal then
+                    ItemInfoBottomLeft:SetText(L["Auction"])
+                    ItemInfoBottomRight:SetText(valueString(bagItem.auctionPriceTotal))
+                else
+                    ItemInfoBottomLeft:SetText(L["Vendor"])
+                    ItemInfoBottomRight:SetText(valueString(bagItem.vendorPriceTotal))
                 end
             end
-            DeleteButton:SetText(deleteButton_ButtonText)
-
-
-            --Set script to show tooltip on item hover for delete button
-            DeleteButton:SetScript("OnEnter", function(self)
-                GameTooltip:SetOwner(self, "ANCHOR_NONE")
-                DCIFrame.DCI_HoveredDeleteButton = self
-                GameTooltip:SetPoint("BOTTOMLEFT", self, "TOPRIGHT", 0, 1)
-                GameTooltip:SetBagItem(bagItem.bag, bagItem.slot)
-                GameTooltip:Show()
-
-                DCI_SecondTooltip:SetOwner(DCIFrame, 'ANCHOR_NONE')
-                DCI_SecondTooltip:SetPoint("TOPLEFT", GameTooltip, "BOTTOMLEFT", 0, 0)
-
-                DCI_SecondTooltip:SetText(deleteButton_TooltipText, 1, 0, 0, 1)
-                DCI_SecondTooltip:Show()
-            end)
-            DeleteButton:SetScript("OnLeave", function()
-                DCIFrame.DCI_HoveredDeleteButton = nil
-                GameTooltip:Hide()
-                DCI_SecondTooltip:Hide()
-            end)
-
-            --click event for delete
-            DeleteButton:SetScript("OnClick", function()
-                deleteButton_Function(bagItem.bag, bagItem.slot)
-            end)
+            --reset bottom color
+            ItemInfoBottomLeft:SetTextColor(1,0.82,0)
+            ItemInfoBottomRight:SetTextColor(1,0.82,0)
         end
+
+        --change DeleteButton to SELL instead of DELETE at a vendor, if item is vendorable
+        row.sellsItem = DCI.db.Auto_Vendor and DCI.windowContext == WINDOW_CONTEXT_VENDOR and bagItem.vendorPriceTotal > 0
+        row.deleteButton:SetText(row.sellsItem and L['Sell'] or DELETE)
     end
+    for itemNum = #bagItems + 1, #itemRows do itemRows[itemNum]:Hide() end
+    if #itemRows > previousRowCount and DCIFrame:IsShown() then DCI.Gamepad.RefreshButtons(DCIFrame) end
 
     -- The list can change under a resting mouse. Drop an overlay whose row now holds another item
     -- (the uncovered icon brings it back for the new item), and refresh the delete tooltip.
@@ -2125,7 +2145,7 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
             text1_verbString = L["Quest rewards %s"]
 
             --set text2 to show available Free bag slots:
-            DCI.DebugPrint("Saved QuestNumRequiredItems: " .. (DCI.QuestNumRequiredItems or 0))
+            DCI.DebugFormat("Saved QuestNumRequiredItems: %s", DCI.QuestNumRequiredItems or 0)
             local freeBagSlotsAfterTurnIn = DCI.CountFreeBagSlots() + (DCI.QuestNumRequiredItems or 0)
             local numColor = (numItemsToReceive > freeBagSlotsAfterTurnIn) and "|cffff0000" or "|cff00ff00"
             if freeBagSlotsAfterTurnIn == 1 then
@@ -2170,7 +2190,7 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
             local topTextPadding = isForever and 24 or 15
             local topText_Width = 0
             repeat
-                DCI.DebugPrint("Item string attempt " .. 26-textShrinkCounter .. " - char limit " ..itemCharacterLimit .. " - new string ".. shortLink)
+                DCI.DebugFormat("Item string attempt %s - char limit %s - new string %s", 26-textShrinkCounter, itemCharacterLimit, shortLink)
                 local quantityString = ""
                 if lootItems[itemIndexToLoot].quantity > 1 then
                     quantityString = lootItems[itemIndexToLoot].quantity .. "x"
@@ -2218,12 +2238,7 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
     DCI_TopSection_Text2:SetText(topSection_Text2)
 
     local gamepadFallback = DCIFrame.CloseButton
-    for i = math.min(#bagItems, DCI.MAX_ITEM_FRAMES), 1, -1 do
-        if _G["DCI_Item" .. i]:IsShown() then
-            gamepadFallback = _G["DCI_DeleteButton" .. i]
-            break
-        end
-    end
+    if #bagItems > 0 then gamepadFallback = itemRows[#bagItems].deleteButton end
     DCI.Gamepad.RefreshSelection(DCIFrame, gamepadFallback)
 
     -- finalize
@@ -2394,10 +2409,9 @@ function DCI.CreateDCISettings()
                     break
                 end
             end
-            DCI.DebugPrint("choiceIndex "..choiceIndex)
+            DCI.DebugFormat("choiceIndex %s", choiceIndex)
             self:SetDefaultText(DropdownChoices[choiceIndex]) --set the proper default
             self.Text:SetText(DropdownChoices[choiceIndex]) --but also force the text to change now
-            DCI.UpdateDCIFrame(false)
         end
         dropdownFrame:DCI_SetDefaultText()
 
@@ -2854,7 +2868,9 @@ end
 function DCI.RegisterFrameEvents()
     DCI.DebugPrint("Registering events")
 
+    -- BAG_UPDATE fires per bag; BAG_UPDATE_DELAYED fires once after all of them.
     DCIFrame:RegisterEvent("BAG_UPDATE")
+    DCIFrame:RegisterEvent("BAG_UPDATE_DELAYED")
     DCIFrame:RegisterEvent("GET_ITEM_INFO_RECEIVED")
     if DCI.EquipmentSetsSupported() then DCIFrame:RegisterEvent("EQUIPMENT_SETS_CHANGED") end
 
@@ -2953,6 +2969,17 @@ local function GetMailSafetyInfo(mailIndex)
     return itemCount or 0, codAmount or 0, isGM
 end
 
+-- Item data arrives one event per item, so refresh once after the burst.
+local function QueueItemInfoUpdate()
+    if pendingItemInfoUpdate then return end
+    pendingItemInfoUpdate = true
+    C_Timer.After(0, function()
+        pendingItemInfoUpdate = nil
+        DCI.RefreshIgnoredItems()
+        DCI.UpdateDCIFrame(false)
+    end)
+end
+
 --function to handle global events
 function DCI.HandleEvent(self, event, ...)
     local arg1,arg2 = ...
@@ -2969,15 +2996,17 @@ function DCI.HandleEvent(self, event, ...)
         if LootFrame then LootFrame.DCI_LootIndexUserClick = nil end
         DCI.TraceWindow("LOOT_CLOSED")
     elseif event == "UI_ERROR_MESSAGE" then
-        DCI.TraceWindow("UI_ERROR_MESSAGE type=" .. tostring(arg1) .. " message=" .. tostring(arg2)
-            .. (arg2 == ERR_INV_FULL and " (ERR_INV_FULL)" or " (ignored)"))
+        if DCI.WindowDebug or DCI.DebugOutput then
+            DCI.TraceWindow("UI_ERROR_MESSAGE type=" .. tostring(arg1) .. " message=" .. tostring(arg2)
+                .. (arg2 == ERR_INV_FULL and " (ERR_INV_FULL)" or " (ignored)"))
+        end
     elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
         DCI.TraceWindow(event)
     end
 
     --debug
-    if event ~= "UI_ERROR_MESSAGE" and event ~= "BAG_UPDATE" then
-        DCI.DebugPrint("***** " .. event .. " - " .. DCI.dump(...))
+    if event ~= "UI_ERROR_MESSAGE" and event ~= "BAG_UPDATE" and event ~= "BAG_UPDATE_DELAYED" then
+        DCI.DebugFormat("***** %s - %s", event, arg1)
     end
 
     --initial addon load
@@ -3029,8 +3058,7 @@ function DCI.HandleEvent(self, event, ...)
 
     if event == "GET_ITEM_INFO_RECEIVED" and arg2 then
         rawset(DCI.ItemInfo, arg1, nil)
-        if DCI.IsItemIgnored(arg1) then DCI.RefreshIgnoredItems() end
-        if DCIFrame:IsShown() then DCI.UpdateDCIFrame(false) end
+        QueueItemInfoUpdate()
     end
 
     if event == "BAG_UPDATE" then
@@ -3040,11 +3068,11 @@ function DCI.HandleEvent(self, event, ...)
     end
 
     --update frame if bag updates while it is open
-    if (event == "BAG_UPDATE" or event == "EQUIPMENT_SETS_CHANGED") and DCIFrame and DCIFrame:IsShown() then
+    if (event == "BAG_UPDATE_DELAYED" or event == "EQUIPMENT_SETS_CHANGED") and DCIFrame and DCIFrame:IsShown() then
         DCI.DebugPrint("Updating window due to bag update")
         DCI.UpdateDCIFrame(false)
-    elseif event == "BAG_UPDATE" and DCI.db.Auto_LowSlots and DCI.LootOpen then
-        DCI.QueueLootUpdate("BAG_UPDATE")
+    elseif event == "BAG_UPDATE_DELAYED" and DCI.db.Auto_LowSlots and DCI.LootOpen then
+        DCI.QueueLootUpdate("BAG_UPDATE_DELAYED")
     end
 
     if (event == "BAG_OPEN" or event == "BAG_CLOSED") and DCI.db.Auto_Inventory then
@@ -3136,7 +3164,7 @@ function DCI.HandleEvent(self, event, ...)
                     DCI.DebugPrint("Setting hook on loot item click")
                     _G['LootButton'..i]:HookScript("OnClick", function(button)
                         LootFrame.DCI_LootIndexUserClick = button.slot
-                        DCI.DebugPrint("LootButton click, force index but dont update window " .. tostring(button.slot))
+                        DCI.DebugFormat("LootButton click, force index but dont update window %s", button.slot)
                     end)
                     _G['LootButton'..i].DCIFunctionAltered = true
                 end
@@ -3212,13 +3240,13 @@ function DCI.HandleEvent(self, event, ...)
         --store the number of turn-in items on QUEST_PROGRESS
         if (event == "QUEST_PROGRESS" or event == "GOSSIP_SHOW") then
             DCI.QuestNumRequiredItems = GetNumQuestItems()
-            DCI.DebugPrint("Saving num quest items at " .. event .. " : " .. DCI.QuestNumRequiredItems)
+            DCI.DebugFormat("Saving num quest items at %s : %s", event, DCI.QuestNumRequiredItems)
         end
 
         --show with quest complete, if there are more quest rewards than bag slots
         --(this isn't smart enough to know if any quest rewards could add to a stack in your bags, we just assume not)
-        --also set a flag, and repeat this check on BAG_UPDATE if the flag is set
-        if (event == "QUEST_COMPLETE" or (DCI.QuestRewardFlag and event == "BAG_UPDATE")) and QuestFrame and QuestFrame:IsShown() then
+        --also set a flag, and repeat this check on BAG_UPDATE_DELAYED if the flag is set
+        if (event == "QUEST_COMPLETE" or (DCI.QuestRewardFlag and event == "BAG_UPDATE_DELAYED")) and QuestFrame and QuestFrame:IsShown() then
             --if we saved DCI.QuestNumRequiredItems at QUEST_PROGRESS, use it, otherwise it should be set here
             if not DCI.QuestNumRequiredItems then DCI.DebugPrint("QuestNumRequiredItems was not set earlier, getting value now") end
             DCI.QuestNumRequiredItems = DCI.QuestNumRequiredItems or GetNumQuestItems() or 0
@@ -3254,7 +3282,7 @@ function DCI.HandleEvent(self, event, ...)
                 end
 
                 if freeBagSlots < numTradeItems  then
-                    DCI.DebugPrint(string.format("Trade window - %s trade items > %s bag slots, showing window", numTradeItems, freeBagSlots))
+                    DCI.DebugFormat("Trade window - %s trade items > %s bag slots, showing window", numTradeItems, freeBagSlots)
                     DCI.UpdateDCIFrame()
                 end
             end
@@ -3326,27 +3354,3 @@ DCI.HideWindow("startup")
 DCI.Gamepad.RegisterWindow(DCIFrame)
 DCIFrame:RegisterEvent("ADDON_LOADED")
 DCIFrame:SetScript("OnEvent", DCI.HandleEvent)
-
--- Forever's bag UI can change visibility without a BAG_OPEN/BAG_CLOSED event.
--- Watch the visible frames as a fallback for the frame callbacks above.
-if isForever then
-    local inventoryWatcher = CreateFrame("Frame", "DCIInventoryWatcher", UIParent)
-    local elapsedSinceCheck = 0
-    local lastInventoryOpen
-    inventoryWatcher:SetScript("OnUpdate", function(_, elapsed)
-        if not DCI.db.Auto_Inventory then
-            lastInventoryOpen = nil
-            elapsedSinceCheck = 0
-            return
-        end
-        elapsedSinceCheck = elapsedSinceCheck + elapsed
-        if elapsedSinceCheck < 0.2 then return end
-        elapsedSinceCheck = 0
-        local inventoryOpen = IsInventoryOpen()
-        if inventoryOpen ~= lastInventoryOpen then
-            lastInventoryOpen = inventoryOpen
-            DCI.TraceWindow("inventory visibility changed")
-            DCI.QueueInventoryVisibilityUpdate()
-        end
-    end)
-end

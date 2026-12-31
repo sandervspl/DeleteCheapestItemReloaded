@@ -81,6 +81,12 @@ function Gamepad.RegisterWindow(frame)
     Gamepad.Sync(frame)
 end
 
+-- Blizzard collects a window's buttons when it takes focus; collect again after adding rows.
+function Gamepad.RefreshButtons(frame)
+    if not Gamepad.IsActive() or not SmartNavigation or IsRestricted() then return end
+    SmartNavigation:RefreshButtonGroups(frame)
+end
+
 -- Rows are reused when the list changes. Refresh the focused tooltip, or move the cursor
 -- when its button disappeared.
 function Gamepad.RefreshSelection(frame, fallback)
