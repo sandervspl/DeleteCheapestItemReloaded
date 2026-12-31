@@ -45,7 +45,7 @@ function Helpers.loadAddon(options)
     local newFrame
     for name in ("SetFrameStrata SetMovable SetOwner SetBackdropColor SetTextColor SetAlpha " ..
         "SetTexture SetVertexColor SetTexCoord SetBlendMode SetAllPoints StartMoving SetClampedToScreen " ..
-        "AddDoubleLine AddLine ClearLines SetItemByID SetNumeric SetMaxLetters SetAutoFocus SetFocus ClearFocus SetCursorPosition EnableMouse " ..
+        "AddDoubleLine AddLine ClearLines SetItemByID SetBagItem SetNumeric SetMaxLetters SetAutoFocus SetFocus ClearFocus SetCursorPosition EnableMouse " ..
         "SetFixedFrameStrata SetFixedFrameLevel RegisterForClicks RegisterForDrag SetHighlightTexture LockHighlight UnlockHighlight " ..
         "SetOrder SetDuration SetFromAlpha SetToAlpha SetStartDelay SetToFinalAlpha Stop Play"):gmatch("%S+") do
         methods[name] = function() end
@@ -177,6 +177,8 @@ function Helpers.loadAddon(options)
             local button = newFrame("Button", "LootButton" .. i)
             button.slot = i
         end
+        env.NUM_CONTAINER_FRAMES = 13
+        for i = 1, env.NUM_CONTAINER_FRAMES do newFrame("Frame", "ContainerFrame" .. i):Hide() end
     end
     env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, text) table.insert(env.messages, text) end }
     env.UnitNameUnmodified = function() return options.name or "Character", "Surname" end
@@ -323,8 +325,9 @@ function Helpers.loadAddon(options)
     end
 
     function env.addItem(id, price, overrides)
-        local item = { name = "Item " .. id, quality = 0, price = price,
-            link = "|cffaaaaaa|Hitem:" .. id .. ":0|h[Item " .. id .. "]|h|r" }
+        local name = overrides and overrides.name or "Item " .. id
+        local item = { name = name, quality = 0, price = price,
+            link = "|cffaaaaaa|Hitem:" .. id .. ":0|h[" .. name .. "]|h|r" }
         for key, value in pairs(overrides or {}) do item[key] = value end
         env.items[id] = item
         return item

@@ -191,6 +191,22 @@ Mists, and `160xx` to Forever. A single comma-separated manifest supports all fo
 in one archive. This pin includes the Forever mapping, unlike older packager
 revisions that may classify it as Retail.
 
+## Mail, bag frames and item variants
+
+Checked on 2026-12-31 against `classic_era` (`7ad9be457306`), `classic_anniversary`
+(`2e34082919ba`), `classic` (`ed79d945e8ae`), and `forever` (`2b3f09328bec`).
+
+- `Blizzard_UIPanels_Game/Classic/MailFrame.lua` and Forever's
+  `Blizzard_MailFrame/MailFrame.lua`: Open All skips cash-on-delivery and GM mail, and
+  single attachments ask through `COD_CONFIRMATION` before calling `TakeInboxItem`.
+- `Blizzard_UIPanels_Game/Classic/ContainerFrame_Shared.lua`: `ToggleBag`, `OpenBag`,
+  and `CloseBag` show and hide `ContainerFrameN` without `BAG_OPEN` or `BAG_CLOSED`, so
+  the three Classic clients hook those frames. Forever keeps its `ContainerFrame.OpenBag`
+  and `ContainerFrame.CloseBag` callbacks.
+- `ContainerDocumentation.lua` and the container frames' own `GameTooltip:SetBagItem`
+  calls: stack hyperlinks and slot tooltips describe the exact copy; item-ID lookups
+  only describe the base item.
+
 ## Verification limits and in-game checks
 
 Automated tests use Lua 5.1 and explicit WoW API/frame mocks. They do not run the
@@ -216,3 +232,6 @@ Before publishing, perform these checks in each client:
    require a hardware event), that shards in a soul bag are untouched, and that the
    confirmation appears when lowering the limit. Verify Soul Shard is item `6265`
    on each client; the UI source does not include item data.
+10. Open All mail with full bags and a cash-on-delivery mail near the top; confirm
+    that no gold is spent. Open and close bags with the default keys while
+    "When inventory is open" is on, and compare two random-suffix copies of one item.
