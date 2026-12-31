@@ -4,6 +4,11 @@ Player-facing release notes. Add new entries under `## Unreleased`, and rename t
 
 ## Unreleased
 
+- Dropdown menus in Settings now mark the option that is currently selected.
+- Less stutter while looting or moving items with the window open: the list now refreshes once per bag change instead of once for every bag.
+- The addon does less work at login and while its window is hidden.
+- The window now lists every matching item instead of stopping at 100.
+
 ## v1.14.2
 
 - **Open All** in the mailbox no longer risks paying for cash-on-delivery mail when your bags are full.

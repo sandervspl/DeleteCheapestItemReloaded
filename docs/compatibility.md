@@ -201,11 +201,41 @@ Checked on 2026-12-31 against `classic_era` (`7ad9be457306`), `classic_anniversa
   single attachments ask through `COD_CONFIRMATION` before calling `TakeInboxItem`.
 - `Blizzard_UIPanels_Game/Classic/ContainerFrame_Shared.lua`: `ToggleBag`, `OpenBag`,
   and `CloseBag` show and hide `ContainerFrameN` without `BAG_OPEN` or `BAG_CLOSED`, so
-  the three Classic clients hook those frames. Forever keeps its `ContainerFrame.OpenBag`
-  and `ContainerFrame.CloseBag` callbacks.
+  the three Classic clients hook those frames. Forever hooks its frames too, and keeps its
+  `ContainerFrame.OpenBag` and `ContainerFrame.CloseBag` callbacks.
 - `ContainerDocumentation.lua` and the container frames' own `GameTooltip:SetBagItem`
   calls: stack hyperlinks and slot tooltips describe the exact copy; item-ID lookups
   only describe the base item.
+
+## Window refresh cost
+
+Checked on 2026-12-31 against the same four commits as the previous section.
+
+- `ContainerDocumentation.lua`: `BAG_UPDATE_DELAYED` is a unique event on every branch, and
+  Blizzard's own `MainMenuBarBagButtons.lua` uses it for bag totals. The window refreshes on it
+  instead of on each bag's `BAG_UPDATE`, which only tracks Soul Shard deletions now.
+- `ItemDocumentation.lua`: `GET_ITEM_INFO_RECEIVED` arrives once per item, so a burst is
+  combined into one refresh on the next frame.
+- Forever's `Blizzard_UIPanels_Game/Mainline/ContainerFrame.lua` and `ContainerFrame.xml`:
+  `ContainerFrameN` and `ContainerFrameCombinedBags` run `OnShow` and `OnHide` whenever they
+  change visibility. Hooks on those scripts replace the former 0.2-second polling frame.
+- Forever's `Blizzard_GamepadSmartNavigation/SmartNavigation.lua` and `Utility.lua`: a panel's
+  buttons are collected when it takes focus. Item rows are created on demand, so the addon calls
+  `RefreshButtonGroups` after adding rows to a visible window.
+
+In-game, loot several items at once with the window open, open and close separate and combined
+bags on Forever, and use a controller to reach a row that was added while the window was open.
+
+## Settings menus and loot slot types
+
+Checked on 2026-12-31 against the same four commits as the previous section.
+
+- `Blizzard_Menu/MenuTemplates.lua` and `DropdownButton.lua`: `CreateRadio` marks the selected
+  option and supplies the closed dropdown's text. `SetDefaultText` only applies when nothing is
+  selected. Opening a menu regenerates it, and `GenerateMenu` refreshes the text after a setting
+  changes elsewhere. The mouse wheel does not change dropdowns unless it is enabled explicitly.
+- `Blizzard_APIDocumentationGenerated/LootConstantsDocumentation.lua`: `Enum.LootSlotType` has
+  the same values on every branch.
 
 ## Verification limits and in-game checks
 

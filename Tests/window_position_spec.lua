@@ -14,7 +14,7 @@ for _, client in ipairs(Helpers.clients) do
             env.addon.UpdateDCIFrame(false)
             assert.equals(320, env.DCIFrame.point[4])
             env.DCI_DragFrame:Fire("OnMouseUp", "LeftButton")
-            env.fire("BAG_UPDATE", 0)
+            env.updateBags(0)
             env.MerchantFrame:Hide()
             env.LootFrame:Show()
             env.addon.UpdateDCIFrame()

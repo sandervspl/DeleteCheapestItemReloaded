@@ -15,7 +15,7 @@ function DCI.CreateProfileControls(parent, offsetY)
     help:SetWordWrap(true)
     help:SetText(L["Selecting a profile shares future settings and layout changes. Copying makes independent settings. Ignored items stay per character."])
 
-    local function Dropdown(name, x, y, label, include, select)
+    local function Dropdown(name, x, y, label, include, select, isSelected)
         local dropdown = CreateFrame("DropdownButton", name, section, "WowStyle1DropdownTemplate")
         dropdown:SetPoint("TOPLEFT", x, y)
         dropdown:SetWidth(280)
@@ -25,7 +25,11 @@ function DCI.CreateProfileControls(parent, offsetY)
             table.sort(names)
             for _, name in ipairs(names) do
                 if include(name) then
-                    root:CreateButton(name, function() select(name) end)
+                    if isSelected then
+                        root:CreateRadio(name, isSelected, select, name)
+                    else
+                        root:CreateButton(name, function() select(name) end)
+                    end
                 end
             end
         end)
@@ -33,7 +37,9 @@ function DCI.CreateProfileControls(parent, offsetY)
         return dropdown
     end
 
-    local active = Dropdown("DCI_ProfileSelect", 0, -82, "", function() return true end, DCI.SelectProfile)
+    local active = Dropdown("DCI_ProfileSelect", 0, -82, "", function() return true end,
+        function(name) DCI.SelectProfile(name) end,
+        function(name) return name == DCI.Profiles:GetCurrentProfile() end)
     local function CanCopy(name)
         return name ~= DCI.Profiles:GetCurrentProfile()
     end
@@ -92,7 +98,7 @@ function DCI.CreateProfileControls(parent, offsetY)
     button:SetScript("OnClick", Create)
 
     function DCI.RefreshProfileControls()
-        active:SetDefaultText(DCI.Profiles:GetCurrentProfile())
+        active:GenerateMenu()
         local names = DCI.Profiles:GetProfiles()
         RefreshAvailability(copy, copyHelp, names, CanCopy)
         RefreshAvailability(delete, deleteHelp, names, DCI.CanDeleteProfile)

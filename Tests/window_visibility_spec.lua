@@ -159,7 +159,7 @@ for _, client in ipairs(Helpers.clients) do
                 env.fire("PLAYER_REGEN_ENABLED")
                 env.inCombat = true
                 env.fire("PLAYER_REGEN_DISABLED")
-                env.fire("BAG_UPDATE", 0)
+                env.updateBags(0)
                 assert.is_true(env.DCIFrame:IsShown())
             end
 
@@ -286,14 +286,14 @@ for _, client in ipairs(Helpers.clients) do
             assert.is_false(env.DCIFrame:IsShown())
 
             env.putItem(0, 2, 11)
-            env.fire("BAG_UPDATE", 0)
+            env.updateBags(0)
             env.runTimers()
             assert.is_true(env.DCIFrame:IsShown())
             assert.equals(1, env.addon.windowContext)
 
             env.DCIFrame.CloseButton:Fire("OnClick")
             env.putItem(0, 3, 12)
-            env.fire("BAG_UPDATE", 0)
+            env.updateBags(0)
             env.runTimers()
             assert.is_false(env.DCIFrame:IsShown())
 
@@ -336,24 +336,19 @@ describe("Forever inventory frame callbacks", function()
         env.putItem(0, 1, 10)
         env.runTimers()
         env.ContainerFrameCombinedBags:Show()
-        env.DCIInventoryWatcher:Fire("OnUpdate", 0.21)
         env.runTimers()
         assert.is_true(env.DCIFrame:IsShown())
 
         env.DCIFrame.CloseButton:Fire("OnClick")
-        env.DCIInventoryWatcher:Fire("OnUpdate", 0.21)
         env.runTimers()
         assert.is_false(env.DCIFrame:IsShown())
 
         env.ContainerFrameCombinedBags:Hide()
-        env.DCIInventoryWatcher:Fire("OnUpdate", 0.21)
         env.runTimers()
         env.ContainerFrameCombinedBags:Show()
-        env.DCIInventoryWatcher:Fire("OnUpdate", 0.21)
         env.runTimers()
         assert.is_true(env.DCIFrame:IsShown())
         env.ContainerFrameCombinedBags:Hide()
-        env.DCIInventoryWatcher:Fire("OnUpdate", 0.21)
         env.runTimers()
         assert.is_false(env.DCIFrame:IsShown())
     end)

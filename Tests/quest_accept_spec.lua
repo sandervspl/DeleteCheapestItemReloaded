@@ -23,7 +23,7 @@ for _, client in ipairs(Helpers.clients) do
             assert.equals(2, env.addon.windowContext)
 
             env.bags[0].slots[1] = nil
-            env.fire("BAG_UPDATE", 0)
+            env.updateBags(0)
             assert.is_true(env.DCIFrame:IsShown())
             assert.equals(1, env.addon.CountFreeBagSlots())
             env.QuestFrame:Hide()

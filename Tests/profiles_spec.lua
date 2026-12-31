@@ -19,12 +19,7 @@ local function Login(env)
     end
 end
 
-local function Choose(dropdown, choice)
-    local entries = {}
-    dropdown.menu(dropdown, { CreateButton = function(_, name, callback) entries[name] = callback end })
-    assert.is_truthy(entries[choice])
-    entries[choice]()
-end
+local function Choose(dropdown, choice) dropdown:Choose(choice) end
 
 for _, client in ipairs(Helpers.clients) do
     describe(client.name .. " profiles", function()
@@ -121,6 +116,7 @@ for _, client in ipairs(Helpers.clients) do
             Login(env)
             local dci = env.addon
             local first = dci.Profiles:GetCurrentProfile()
+            dci.ToggleDCIFrame()
             dci.ShowIgnoredItems()
             dci.db.WindowSize = { width = 450, height = 380 }
             dci.db.IgnoredWindowSize = { width = 510, height = 400 }
@@ -161,6 +157,7 @@ for _, client in ipairs(Helpers.clients) do
             assert.equals(32, icon.db.minimapPos)
             local reloaded = Reload(env)
             Login(reloaded)
+            reloaded.addon.ToggleDCIFrame()
             reloaded.addon.ShowIgnoredItems()
             assert.equals(480, reloaded.DCIFrame.width)
             assert.equals(240, reloaded.addon.IgnoredItemsFrame.point[4])

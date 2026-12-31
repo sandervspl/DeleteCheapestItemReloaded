@@ -87,10 +87,12 @@ for _, client in ipairs(Helpers.clients) do
             env.SlashCmdList.DCI()
             env.items[10].pending = false
             env.fire("GET_ITEM_INFO_RECEIVED", 10, true)
+            env.runTimers()
             assert.equals(100, addon.GetSortedBagItems()[1].vendorPricePer)
             assert.is_true(env.DCI_Item1:IsShown())
             env.SlashCmdList.DCI()
             env.fire("GET_ITEM_INFO_RECEIVED", 10, true)
+            env.runTimers()
             assert.is_false(env.DCIFrame:IsShown())
         end)
 

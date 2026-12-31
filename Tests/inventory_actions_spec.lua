@@ -115,6 +115,7 @@ describe("auction comparisons", function()
         assert.is_nil(env.addon.ItemInfo[10].bestPricePer)
         env.items[10].pending = false
         env.fire("GET_ITEM_INFO_RECEIVED", 10, true)
+        env.runTimers()
         env.addon.db.AuctionPriceHidePoorQuality = false
         assert.equals(95, env.addon.ItemInfo[10].bestPricePer)
     end)

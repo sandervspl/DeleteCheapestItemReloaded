@@ -14,8 +14,8 @@ for _, client in ipairs(Helpers.clients) do
             if client.scrollBoxLoot then
                 assert.is_true(icon2:IsShown())
             else
-                -- Clients without a reagent bag never scan bag 5.
-                assert.is_false(icon2:IsShown())
+                -- Clients without a reagent bag never scan bag 5, so no second row exists.
+                assert.is_nil(icon2)
             end
         end)
     end)

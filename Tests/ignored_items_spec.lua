@@ -27,6 +27,7 @@ for _, client in ipairs(Helpers.clients) do
 
             env.items[20].pending = false
             env.fire("GET_ITEM_INFO_RECEIVED", 20, true)
+            env.runTimers()
             assert.equals(env.items[20].name, frame.rows[2].label:GetText())
             frame.rows[1].remove:Fire("OnClick")
             assert.is_false(addon.IsItemIgnored(10))

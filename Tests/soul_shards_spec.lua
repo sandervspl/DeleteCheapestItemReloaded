@@ -32,7 +32,7 @@ local function listedIDs(env)
 end
 
 local function bagUpdate(env, bag)
-    env.fire("BAG_UPDATE", bag or 0)
+    env.updateBags(bag or 0)
     env.runTimers()
 end
 

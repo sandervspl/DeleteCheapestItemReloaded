@@ -59,20 +59,20 @@ for _, client in ipairs(Helpers.clients) do
         it("drops the ignore overlay when its row disappears", function()
             env.DCI_ItemIcon2:Fire("OnEnter")
             env.bags[0].slots[2] = nil
-            env.fire("BAG_UPDATE", 0)
+            env.updateBags(0)
             assert.is_false(env.DCI_IgnoreButton:IsShown())
         end)
 
         it("drops the ignore overlay when its row gets another item", function()
             env.DCI_ItemIcon1:Fire("OnEnter")
             env.putItem(0, 3, 5)
-            env.fire("BAG_UPDATE", 0)
+            env.updateBags(0)
             assert.is_false(env.DCI_IgnoreButton:IsShown())
         end)
 
         it("keeps the overlay on an unchanged row and ignores that item", function()
             env.DCI_ItemIcon1:Fire("OnEnter")
-            env.fire("BAG_UPDATE", 0)
+            env.updateBags(0)
             assert.is_true(env.DCI_IgnoreButton:IsShown())
             env.DCI_IgnoreButton:Fire("OnClick")
             assert.same({ 10 }, env.addon.Character.IgnoredItems)
@@ -83,10 +83,10 @@ for _, client in ipairs(Helpers.clients) do
             local slots = {}
             env.GameTooltip.SetBagItem = function(_, _, slot) table.insert(slots, slot) end
             env.putItem(0, 3, 5)
-            env.fire("BAG_UPDATE", 0)
+            env.updateBags(0)
             assert.same({ 3 }, slots)
             env.DCI_DeleteButton1:Fire("OnLeave")
-            env.fire("BAG_UPDATE", 0)
+            env.updateBags(0)
             assert.same({ 3 }, slots)
         end)
     end)
