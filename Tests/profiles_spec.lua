@@ -19,12 +19,7 @@ local function Login(env)
     end
 end
 
-local function Choose(dropdown, choice)
-    local entries = {}
-    dropdown.menu(dropdown, { CreateButton = function(_, name, callback) entries[name] = callback end })
-    assert.is_truthy(entries[choice])
-    entries[choice]()
-end
+local function Choose(dropdown, choice) dropdown:Choose(choice) end
 
 for _, client in ipairs(Helpers.clients) do
     describe(client.name .. " profiles", function()

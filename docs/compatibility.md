@@ -226,6 +226,17 @@ Checked on 2026-12-31 against the same four commits as the previous section.
 In-game, loot several items at once with the window open, open and close separate and combined
 bags on Forever, and use a controller to reach a row that was added while the window was open.
 
+## Settings menus and loot slot types
+
+Checked on 2026-12-31 against the same four commits as the previous section.
+
+- `Blizzard_Menu/MenuTemplates.lua` and `DropdownButton.lua`: `CreateRadio` marks the selected
+  option and supplies the closed dropdown's text. `SetDefaultText` only applies when nothing is
+  selected. Opening a menu regenerates it, and `GenerateMenu` refreshes the text after a setting
+  changes elsewhere. The mouse wheel does not change dropdowns unless it is enabled explicitly.
+- `Blizzard_APIDocumentationGenerated/LootConstantsDocumentation.lua`: `Enum.LootSlotType` has
+  the same values on every branch.
+
 ## Verification limits and in-game checks
 
 Automated tests use Lua 5.1 and explicit WoW API/frame mocks. They do not run the

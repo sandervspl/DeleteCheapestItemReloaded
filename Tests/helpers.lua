@@ -38,7 +38,6 @@ function Helpers.loadAddon(options)
     env.DELETE_ITEM = "Destroy %s?"
     env.RETRIEVING_ITEM_INFO = "Retrieving item information"
     env.ERR_INV_FULL = "Inventory is full"
-    env.ITEM_BIND_QUEST = "Quest item"
     for quality = 0, 5 do env["ITEM_QUALITY" .. quality .. "_DESC"] = "Quality " .. quality end
 
     local methods = {}
@@ -82,7 +81,46 @@ function Helpers.loadAddon(options)
     function methods:GetChecked() return self.checked end
     function methods:SetText(text) self.text = text end
     function methods:GetText() return self.text end
-    function methods:SetDefaultText(text) self.text = text end
+    -- Mirrors Blizzard_Menu: the selected radio names the closed dropdown, else its default text.
+    function methods:SetDefaultText(text) self.defaultText = text; self:UpdateSelectionText() end
+    function methods:UpdateSelectionText()
+        self.text = self.defaultText
+        for _, item in ipairs(self.menuItems or {}) do
+            if item.isSelected and item.isSelected(item.data) then self.text = item.text end
+        end
+        self.Text:SetText(self.text)
+    end
+    function methods:GenerateMenu()
+        local items = {}
+        local function Add(item)
+            item.enabled = true
+            function item:SetEnabled(value) self.enabled = value end
+            table.insert(items, item)
+            return item
+        end
+        self.menu(self, {
+            CreateButton = function(_, text, callback) return Add({ text = text, callback = callback }) end,
+            CreateRadio = function(_, text, isSelected, onSelect, data)
+                return Add({ text = text, isSelected = isSelected, data = data,
+                    callback = function() onSelect(data) end })
+            end,
+        })
+        self.menuItems = items
+        self:UpdateSelectionText()
+    end
+    -- Opening regenerates the menu; a response refreshes the text.
+    function methods:Choose(text)
+        self:GenerateMenu()
+        for _, item in ipairs(self.menuItems) do
+            if item.text == text then
+                assert(item.enabled, text .. " is disabled")
+                item.callback()
+                self:UpdateSelectionText()
+                return
+            end
+        end
+        error("No menu entry: " .. text)
+    end
     function methods:SetFontObject(font) self.fontObject = font end
     function methods:SetJustifyH(value) self.justifyH = value end
     function methods:SetWordWrap(value) self.wordWrap = value end
@@ -128,7 +166,7 @@ function Helpers.loadAddon(options)
     function methods:GetHighlightTexture() return newFrame("Texture") end
     function methods:SetScrollChild(child) self.scrollChild = child end
     function methods:SetVerticalScroll(value) self.scroll = value end
-    function methods:SetupMenu(fn) self.menu = fn end
+    function methods:SetupMenu(fn) self.menu = fn; self:GenerateMenu() end
 
     newFrame = function(kind, name, parent, template)
         local frame = setmetatable({ kind = kind, name = name, parent = parent, children = {}, regions = {}, scripts = {},
@@ -187,10 +225,12 @@ function Helpers.loadAddon(options)
     env.UnitFactionGroup = function() return "Alliance" end
     env.GetRealmName = function() return "Realm" end
     env.GetCurrentRegion = function() return 3 end
+    env.Enum = { LootSlotType = { None = 0, Item = 1, Money = 2, Currency = 3 } }
     if env.client.scrollBoxLoot then
         env.GetCurrentRegionName = function() return "EU" end
         env.RegionalUniqueNamesEnabled = function() return true end
-        env.Enum = { GameRule = { RPRuleset = 1, PvPRuleset = 2, HardcoreRuleset = 3 }, BagIndex = { ReagentBag = 5 } }
+        env.Enum.GameRule = { RPRuleset = 1, PvPRuleset = 2, HardcoreRuleset = 3 }
+        env.Enum.BagIndex = { ReagentBag = 5 }
         env.C_GameRules = { IsGameRuleActive = function() return false end }
     end
     env.strlenutf8 = function(value)

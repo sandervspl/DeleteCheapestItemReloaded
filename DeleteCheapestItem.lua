@@ -875,7 +875,6 @@ function DCI.GetQuestRewardWindowItems()
     for i = 1, #questWindowItems do
         local itemID = questWindowItems[i].itemID
     
-        questWindowItems[i].isQuestItem = false
         questWindowItems[i].name = DCI.ItemInfo[itemID].name or questWindowItems[i].name or RETRIEVING_ITEM_INFO
         questWindowItems[i].link = questWindowItems[i].link or DCI.ItemInfo[itemID].link or questWindowItems[i].name
         questWindowItems[i].quality = DCI.ItemInfo[itemID].quality or 1
@@ -938,8 +937,8 @@ function DCI.GetSortedLootWindowItems()
         --check if item exists
         if LootSlotHasItem(i) then
             --check if its an actual item (not currency)
-            if GetLootSlotType(i) == 1 then
-                --check if its a quest item
+            if GetLootSlotType(i) == Enum.LootSlotType.Item then
+                --quest items are always looted, so they are never compared
                 local lootIcon, lootName, lootSlotQuantity, currencyID, lootQuality, locked, lootSlotIsQuestItem = GetLootSlotInfo(i)
                 if not lootSlotIsQuestItem then
                     --try to get item link
@@ -949,7 +948,6 @@ function DCI.GetSortedLootWindowItems()
                         local newLootWindowItem = {}
                         newLootWindowItem.lootIndex = i
                         newLootWindowItem.quantity = lootSlotQuantity or 1
-                        newLootWindowItem.isQuestItem = lootSlotIsQuestItem or false
 
                         local itemID = tonumber(string.match(lootSlotLink, "item:(%d+):"))
                         newLootWindowItem.itemID = itemID
@@ -1017,13 +1015,6 @@ function DCI.GetSortedLootWindowItems()
             return item2 == nil
         end
         
-        --sort quest items to the top
-        if item1.isQuestItem then
-            return true
-        elseif item2.isQuestItem then
-            return false
-        end
-
         --finally use sortprice
         return item1.sortPrice > item2.sortPrice
     end)
@@ -1211,12 +1202,11 @@ end
 function DCI.TakeItemsFromLootWindow(forcedFirstLootIndex)
     DCI.DebugPrint("Looting next item in window")
     --get quest items & cash first
-    local lootSlotType = {}
     for i = 1, GetNumLootItems() do
         if LootSlotHasItem(i) then
             local _,_,_,_,_,_,isQuestItem = GetLootSlotInfo(i)
-            lootSlotType[i] = GetLootSlotType(i)
-            if isQuestItem or lootSlotType[i] > 1 then
+            local slotType = GetLootSlotType(i)
+            if isQuestItem or slotType == Enum.LootSlotType.Money or slotType == Enum.LootSlotType.Currency then
                 LootSlot(i)
             end
         end
@@ -1682,7 +1672,7 @@ function DCI.CreateDCIFrame()
     DCI_TopSection_Text2:SetPoint("TOPLEFT", DCI_TopSection_Text1, "BOTTOMLEFT", 0, -5)
 
     --bottom section inset
-    local DCI_BottomSection_Inset = CreateFrame("ScrollFrame", "DCI_BottomSection_Inset", DCIFrame, "InsetFrameTemplate3")
+    local DCI_BottomSection_Inset = CreateFrame("Frame", "DCI_BottomSection_Inset", DCIFrame, "InsetFrameTemplate3")
     DCI_BottomSection_Inset:SetPoint("TOPLEFT", DCIFrame, "TOPLEFT", 3+1, -60)
     DCI_BottomSection_Inset:SetPoint("BOTTOMRIGHT", DCIFrame, "BOTTOMRIGHT", -5-1, 20)
 
@@ -2017,7 +2007,7 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
 
         -- Glow texture for items that are more valuable than the loot
         ItemGlowTexture:Hide()
-        if numItemsToReceive == 1 and totalValueToReceieve > 0 and lootItems and itemIndexToLoot and not lootItems[itemIndexToLoot].isQuestItem then
+        if numItemsToReceive == 1 and totalValueToReceieve > 0 and lootItems and itemIndexToLoot then
             local bagItemComparePrice = 0
             if DCI.db.CompareByPrice == 1 or not DCI.UseAuctionPrices() then
                 bagItemComparePrice = bagItem.vendorPriceTotal
@@ -2163,17 +2153,10 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
             topSection_Text1 = text1_verbString .. " (" .. text1_valueString .. ")"
         else
             --if its a single item
-            if lootItems[itemIndexToLoot].isQuestItem then
-                --quest item, no value
-                text1_valueString = ITEM_BIND_QUEST
-                topSection_Text2 = L["Choose an item to delete to make room:"]
+            if lootItems[itemIndexToLoot].bestPriceType == 1 then
+                text1_valueString = L["Vendor"] .. ": " .. DCI.GetMoneyStringTruncated(totalValueToReceieve)
             else
-                --non-quest item, show value
-                if lootItems[itemIndexToLoot].bestPriceType == 1 then
-                    text1_valueString = L["Vendor"] .. ": " .. DCI.GetMoneyStringTruncated(totalValueToReceieve)
-                else
-                    text1_valueString = L["Auction"] .. ": " .. DCI.GetMoneyStringTruncated(totalValueToReceieve)
-                end
+                text1_valueString = L["Auction"] .. ": " .. DCI.GetMoneyStringTruncated(totalValueToReceieve)
             end
 
             --qty multiplier string
@@ -2374,46 +2357,33 @@ function DCI.CreateDCISettings()
         labelFrame:SetText(DropdownText)
         labelFrame.DCI_FrameType = DCI.FRAME_FONTSTRING
 
-        --setup dropdown
-        dropdownFrame:SetupMenu(function(dropdown, rootDescription)
-            for i = 1,#DropdownChoices do
-                local button = rootDescription:CreateButton(DropdownChoices[i], function()
-                    if DropdownOptions.onSelect then
-                        DropdownOptions.onSelect(DropdownValues[i])
-                    else
-                        DCI.db[DropdownVariable] = DropdownValues[i]
-                    end
-                    dropdownFrame:SetDefaultText(DropdownChoices[i])
-                    DCI.UpdateDCIFrame(false)
+        -- Radios supply the closed dropdown's text; the default covers a saved value that is no longer listed.
+        dropdownFrame:SetDefaultText(DropdownChoices[1])
+        local function IsSelected(index) return DropdownValues[index] == DCI.db[DropdownVariable] end
+        local function Select(index)
+            if DropdownOptions.onSelect then
+                DropdownOptions.onSelect(DropdownValues[index])
+            else
+                DCI.db[DropdownVariable] = DropdownValues[index]
+                DCI.UpdateDCIFrame(false)
+            end
 
-                    --hack to disable Grey Auction Price setting based on ShowBothPrices
-                    if DCI.db.ShowBothPrices then
-                        DCI_Config_Checkbox_AuctionGreyUnderVendor:Enable()
-                    else
-                        DCI_Config_Checkbox_AuctionGreyUnderVendor:Disable()
-                    end
-                end)
+            --hack to disable Grey Auction Price setting based on ShowBothPrices
+            if DCI.db.ShowBothPrices then
+                DCI_Config_Checkbox_AuctionGreyUnderVendor:Enable()
+            else
+                DCI_Config_Checkbox_AuctionGreyUnderVendor:Disable()
+            end
+        end
+        dropdownFrame:SetupMenu(function(_, rootDescription)
+            for i = 1,#DropdownChoices do
+                -- The index is the radio's data because a value can be nil ("Never").
+                local radio = rootDescription:CreateRadio(DropdownChoices[i], IsSelected, Select, i)
                 if DropdownOptions.isEnabled then
-                    button:SetEnabled(DropdownOptions.isEnabled(DropdownValues[i]) and true or false)
+                    radio:SetEnabled(DropdownOptions.isEnabled(DropdownValues[i]) and true or false)
                 end
             end
         end)
-
-        --child function to update value
-        function dropdownFrame:DCI_SetDefaultText()
-            DCI.DebugPrint("DCI_SetDefaultText() ")
-            local choiceIndex = 1
-            for i = 1,#DropdownChoices do
-                if DropdownValues[i] == DCI.db[DropdownVariable] then
-                    choiceIndex = i
-                    break
-                end
-            end
-            DCI.DebugFormat("choiceIndex %s", choiceIndex)
-            self:SetDefaultText(DropdownChoices[choiceIndex]) --set the proper default
-            self.Text:SetText(DropdownChoices[choiceIndex]) --but also force the text to change now
-        end
-        dropdownFrame:DCI_SetDefaultText()
 
         return dropdownFrame
     end
@@ -2802,9 +2772,7 @@ function DCI.UpdateDCISettings()
                     if grandchildFrame.DCI_FrameType == DCI.FRAME_CHECKBOX then
                         grandchildFrame:SetChecked(grandchildFrame.DCI_UpdateVariable == "DebugOutput" and DCI.DebugOutput or DCI.db[grandchildFrame.DCI_UpdateVariable])
                     elseif grandchildFrame.DCI_FrameType == DCI.FRAME_DROPDOWN then
-                        local frameName = grandchildFrame:GetName()
-                        local updateValue = DCI.db[grandchildFrame.DCI_UpdateVariable]
-                        grandchildFrame:DCI_SetDefaultText()
+                        grandchildFrame:GenerateMenu()
                     elseif grandchildFrame.DCI_FrameType == DCI.FRAME_EDITBOX then
                         grandchildFrame:SetText(tostring(DCI.db[grandchildFrame.DCI_UpdateVariable]))
                         grandchildFrame:SetCursorPosition(0)
@@ -2839,7 +2807,6 @@ function DCI.InitializeSavedVariables(resetDefaults)
     if DCI.db.HideWindowTitle == nil then DCI.db.HideWindowTitle = false end
     if DCI.db.ShowFullStackValues == nil then DCI.db.ShowFullStackValues = false end
     if DCI.db.ShowBothPrices == nil then DCI.db.ShowBothPrices = false end
-    if DCI.db.ConfirmMinQuality == nil then DCI.db.ConfirmMinQuality = nil end --default to nil which represents never
     if DCI.db.Auto_Loot == nil then DCI.db.Auto_Loot = true end
     if DCI.db.Auto_Inventory == nil then DCI.db.Auto_Inventory = false end
     if DCI.db.Auto_LowSlots == nil then DCI.db.Auto_LowSlots = false end

@@ -12,18 +12,6 @@ local function installProviders(env)
     }
 end
 
-local function generateMenu(dropdown)
-    local buttons = {}
-    local root = { CreateButton = function(_, text, callback)
-        local button = { text = text, callback = callback, enabled = true }
-        function button:SetEnabled(value) self.enabled = value end
-        table.insert(buttons, button)
-        return button
-    end }
-    dropdown.menu(dropdown, root)
-    return buttons
-end
-
 for _, client in ipairs(Helpers.clients) do
     describe(client.name .. " auction price source", function()
         it("uses automatic order by default and the selected provider when chosen", function()
@@ -65,7 +53,7 @@ for _, client in ipairs(Helpers.clients) do
             assert.equals(env.DCI_Config_AuctionFrame, dropdown.parent)
             assert.equals("Automatic", dropdown.Text:GetText())
 
-            local buttons = generateMenu(dropdown)
+            local buttons = dropdown.menuItems
             local byText = {}
             for _, button in ipairs(buttons) do byText[button.text] = button end
             assert.equals(7, #buttons)
@@ -75,7 +63,7 @@ for _, client in ipairs(Helpers.clients) do
             assert.is_false(byText["Auctioneer (not installed)"].enabled)
             assert.is_false(byText["auxForever (not installed)"].enabled)
 
-            byText["TSM"].callback()
+            dropdown:Choose("TSM")
             assert.equals("TSM", env.addon.db.AuctionPriceSource)
             assert.equals("TSM", dropdown.text)
             assert.equals("TSM", env.DCI_AuctionSource)
