@@ -414,6 +414,18 @@ function DCI.HookLootFrame()
     LootFrame:HookScript("OnHide", function() DCI.TraceWindow("LootFrame hidden") end)
 end
 
+-- Classic's bag frames open and close without BAG_OPEN/BAG_CLOSED; Forever uses callbacks instead.
+function DCI.HookBagFrames()
+    if isForever then return end
+    for i = 1, NUM_CONTAINER_FRAMES or 0 do
+        local frame = _G["ContainerFrame" .. i]
+        if frame then
+            frame:HookScript("OnShow", DCI.QueueInventoryVisibilityUpdate)
+            frame:HookScript("OnHide", DCI.QueueInventoryVisibilityUpdate)
+        end
+    end
+end
+
 function DCI.HandleSlashCommand(message)
     local command = (message or ""):lower():match("^%s*(.-)%s*$")
     if command == "" then
@@ -881,9 +893,11 @@ function DCI.GetQuestRewardWindowItems()
 
             if questWindowItems[i].auctionPricePer then
                 --auction enabled and price found
+                -- The vendor price is unknown until the item data loads; auxForever can answer before that.
+                local vendorPricePer = questWindowItems[i].vendorPricePer or 0
                 questWindowItems[i].auctionPriceTotal = questWindowItems[i].quantity * questWindowItems[i].auctionPricePer
-                questWindowItems[i].bestPricePer = math.max(questWindowItems[i].vendorPricePer, questWindowItems[i].auctionPricePer)
-                questWindowItems[i].bestPriceType = questWindowItems[i].auctionPricePer > questWindowItems[i].vendorPricePer and DCI.PRICE_TYPE_AUCTION or DCI.PRICE_TYPE_VENDOR
+                questWindowItems[i].bestPricePer = math.max(vendorPricePer, questWindowItems[i].auctionPricePer)
+                questWindowItems[i].bestPriceType = questWindowItems[i].auctionPricePer > vendorPricePer and DCI.PRICE_TYPE_AUCTION or DCI.PRICE_TYPE_VENDOR
             else
                 --auction enabled but no price found
                 questWindowItems[i].auctionPriceTotal = nil
@@ -1007,6 +1021,14 @@ function DCI.GetSortedLootWindowItems()
     return lootWindowItems
 end
 
+-- Identifies interchangeable copies: same item, enchant, gems, and random suffix.
+-- The unique ID, character level, and specialization fields differ between identical items.
+local function GetItemVariantKey(itemID, itemLink)
+    local itemString = itemLink and itemLink:match("|H(item:[^|]+)|h")
+    if not itemString then return tostring(itemID) end
+    return (itemString:gsub("^(item:" .. ("[^:]*:"):rep(7) .. ")[^:]*:[^:]*:[^:]*", "%1"))
+end
+
 --function to get all items in bags and sort by price
 function DCI.GetSortedBagItems()
     DCI.DebugPrint("Getting sorted bag items")
@@ -1071,7 +1093,9 @@ function DCI.GetSortedBagItems()
     	            newBagItem.bag = bag
     	            newBagItem.slot = slot
                     newBagItem.isInReagentBag = REAGENT_BAG_ID ~= nil and bag == REAGENT_BAG_ID
-                    newBagItem.name = DCI.ItemInfo[itemID].name
+                    newBagItem.variantKey = GetItemVariantKey(itemID, newBagItem.link)
+                    -- Only the stack's own link names its random suffix, such as "of the Bear".
+                    newBagItem.name = newBagItem.link and newBagItem.link:match("|h%[(.+)%]|h") or DCI.ItemInfo[itemID].name
     	            newBagItem.vendorPricePer = DCI.ItemInfo[itemID].vendorPricePer or 0
     	            newBagItem.vendorPriceTotal = newBagItem.quantity * newBagItem.vendorPricePer
                     newBagItem.bestPricePer = newBagItem.vendorPricePer
@@ -1126,24 +1150,28 @@ function DCI.GetSortedBagItems()
             return item1 == nil
         end
 
-        --if the values are equal sort by itemID to keep same items together
-        if item1.sortPrice == item2.sortPrice then return item1.itemID < item2.itemID end
+        --if the values are equal keep identical stacks together, so duplicates can be removed below
+        if item1.sortPrice == item2.sortPrice then
+            if item1.itemID ~= item2.itemID then return item1.itemID < item2.itemID end
+            if item1.variantKey ~= item2.variantKey then return item1.variantKey < item2.variantKey end
+            return item1.quantity < item2.quantity
+        end
 
         --finally use sortprice
         return item1.sortPrice < item2.sortPrice
     end)
 
     --pass to remove duplicates
-    local lastItemID, lastItemQty = nil, nil
+    local lastItemKey, lastItemQty = nil, nil
     local bagItemsDeduped = {}
     local bagItemsDedupedCount = 0
     for i = 1,#bagItems do
-        local itemKey = DCI_AuctionSource == "auxForever" and bagItems[i].link or bagItems[i].itemID
-        if itemKey ~= lastItemID or bagItems[i].quantity ~= lastItemQty then
+        local itemKey = bagItems[i].variantKey
+        if itemKey ~= lastItemKey or bagItems[i].quantity ~= lastItemQty then
             bagItemsDedupedCount = bagItemsDedupedCount + 1
             bagItemsDeduped[bagItemsDedupedCount] = bagItems[i]
         end
-        lastItemID = itemKey
+        lastItemKey = itemKey
         lastItemQty = bagItems[i].quantity
     end
 
@@ -1569,6 +1597,18 @@ function DCI.CreateDCIFrame()
     IgnoreButton:SetFrameLevel(5)
     IgnoreButton:GetHighlightTexture():SetAlpha(0)
     IgnoreButton:Hide()
+    local function DismissIgnoreButton()
+        GameTooltip:Hide()
+        DCI_SecondTooltip:Hide()
+        IgnoreButton:Hide()
+    end
+    IgnoreButton:SetScript("OnLeave", DismissIgnoreButton)
+    IgnoreButton:SetScript("OnClick", function(self)
+        local itemID = self.itemID
+        DismissIgnoreButton()
+        DCI.SaveIgnoredItem(itemID)
+        DCI.UpdateDCIFrame(false)
+    end)
 
     --reset clicked item index when window closes
     DCIFrame:HookScript("OnHide", function()
@@ -1964,7 +2004,7 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
                 DCI.DebugPrint("Mouseover item icon, show ignore button")
                 GameTooltip:SetOwner(self, "ANCHOR_NONE")
                 GameTooltip:SetPoint("BOTTOMLEFT", self, "TOPRIGHT", 0, -2)
-                GameTooltip:SetItemByID(bagItem.itemID)  
+                GameTooltip:SetBagItem(bagItem.bag, bagItem.slot)
                 GameTooltip:Show()
 
                 DCI_SecondTooltip:SetOwner(DCIFrame, 'ANCHOR_NONE')
@@ -1975,6 +2015,8 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
                 -- Controller focus stays on the icon, so it handles the click itself.
                 if DCI.Gamepad.IsActive() then return end
                 DCI_IgnoreButton.itemNum = itemNum
+                DCI_IgnoreButton.itemID = bagItem.itemID
+                DCI_IgnoreButton.variantKey = bagItem.variantKey
                 DCI_IgnoreButton:SetPoint("CENTER", ItemIconTexture)
                 DCI_IgnoreButton:Show()
             end)
@@ -1988,11 +2030,6 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
                 if not DCI.Gamepad.IsActive() then return end
                 DCI.SaveIgnoredItem(bagItem.itemID)
                 DCI.UpdateDCIFrame(false)
-            end)
-            DCI_IgnoreButton:SetScript("OnLeave", function()
-                GameTooltip:Hide()
-                DCI_SecondTooltip:Hide()
-                DCI_IgnoreButton:Hide()
             end)
 
             --change DeleteButton to SELL instead of DELETE at a vendor, if item is vendorable
@@ -2022,8 +2059,9 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
             --Set script to show tooltip on item hover for delete button
             DeleteButton:SetScript("OnEnter", function(self)
                 GameTooltip:SetOwner(self, "ANCHOR_NONE")
+                DCIFrame.DCI_HoveredDeleteButton = self
                 GameTooltip:SetPoint("BOTTOMLEFT", self, "TOPRIGHT", 0, 1)
-                GameTooltip:SetItemByID(bagItem.itemID)  
+                GameTooltip:SetBagItem(bagItem.bag, bagItem.slot)
                 GameTooltip:Show()
 
                 DCI_SecondTooltip:SetOwner(DCIFrame, 'ANCHOR_NONE')
@@ -2033,6 +2071,7 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
                 DCI_SecondTooltip:Show()
             end)
             DeleteButton:SetScript("OnLeave", function()
+                DCIFrame.DCI_HoveredDeleteButton = nil
                 GameTooltip:Hide()
                 DCI_SecondTooltip:Hide()
             end)
@@ -2041,15 +2080,20 @@ function DCI.UpdateDCIFrame(showFrameAfterUpdate)
             DeleteButton:SetScript("OnClick", function()
                 deleteButton_Function(bagItem.bag, bagItem.slot)
             end)
-
-            --click event for ignore
-            DCI_IgnoreButton:SetScript("OnClick", function()
-                DCI.SaveIgnoredItem(bagItems[DCI_IgnoreButton.itemNum].itemID)
-                DCI_IgnoreButton:Hide()
-
-                DCI.UpdateDCIFrame(false)
-            end)
         end
+    end
+
+    -- The list can change under a resting mouse. Drop an overlay whose row now holds another item
+    -- (the uncovered icon brings it back for the new item), and refresh the delete tooltip.
+    if DCI_IgnoreButton:IsShown() then
+        local hoveredItem = bagItems[DCI_IgnoreButton.itemNum]
+        if not hoveredItem or hoveredItem.variantKey ~= DCI_IgnoreButton.variantKey then
+            DCI_IgnoreButton:GetScript("OnLeave")(DCI_IgnoreButton)
+        end
+    end
+    local hoveredDelete = DCIFrame.DCI_HoveredDeleteButton
+    if hoveredDelete and not DCI.Gamepad.IsActive() then
+        hoveredDelete:GetScript(hoveredDelete:IsVisible() and "OnEnter" or "OnLeave")(hoveredDelete)
     end
 
     -- set text strings
@@ -2904,6 +2948,11 @@ function DCI.RegisterFrameEvents()
     end
 end
 
+local function GetMailSafetyInfo(mailIndex)
+    local _, _, _, _, _, codAmount, _, itemCount, _, _, _, _, isGM = GetInboxHeaderInfo(mailIndex)
+    return itemCount or 0, codAmount or 0, isGM
+end
+
 --function to handle global events
 function DCI.HandleEvent(self, event, ...)
     local arg1,arg2 = ...
@@ -2939,6 +2988,7 @@ function DCI.HandleEvent(self, event, ...)
         DCI.InitializeSavedVariables()
         DCI.RegisterFrameEvents()
         DCI.HookLootFrame()
+        DCI.HookBagFrames()
 
         --globals
         DCI.InvErrWaitForLootFrame = false
@@ -3226,9 +3276,13 @@ function DCI.HandleEvent(self, event, ...)
             OpenAllMail:HookScript("OnClick", function(self)
                 if DCI.CountFreeBagSlots() == 0 then
                     DCI.DebugPrint("Force looting some items from Open All Mail click")
-                    for i=1,12 do TakeInboxItem(1,i) end
-                    for i=1,12 do TakeInboxItem(2,i) end
-                    for i=1,12 do TakeInboxItem(3,i) end
+                    for mailIndex = 1, 3 do
+                        -- TakeInboxItem pays cash on delivery without asking, so skip the same mail Blizzard's button does.
+                        local itemCount, codAmount, isGM = GetMailSafetyInfo(mailIndex)
+                        if itemCount > 0 and not isGM and codAmount == 0 then
+                            for i = 1, 12 do TakeInboxItem(mailIndex, i) end
+                        end
+                    end
                 end
             end)
             OpenAllMail.DCIHooked = true

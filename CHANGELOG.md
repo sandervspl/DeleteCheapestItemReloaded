@@ -4,6 +4,12 @@ Player-facing release notes. Add new entries under `## Unreleased`, and rename t
 
 ## Unreleased
 
+- **Open All** in the mailbox no longer risks paying for cash-on-delivery mail when your bags are full.
+- Items with different random suffixes, such as "of the Bear" and "of the Owl", now have their own rows with their full names. Tooltips show the exact item in your bag, including enchants and gems.
+- **When inventory is open** now works when you open your bags normally on Classic Era, Anniversary and Mists.
+- Clicking an icon to ignore an item no longer causes an error or ignores a different item when your bags change while you point at it. The delete button's tooltip also stays up to date.
+- Fixed an error with auxForever prices when a quest reward's details hadn't loaded yet.
+
 ## v1.14.1
 
 - AuctionMaster prices work again with AuctionMaster 11.5.3 and newer. Older versions are still supported.
